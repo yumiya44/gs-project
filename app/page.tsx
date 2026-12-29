@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Bell, X } from 'lucide-react'
 import {
   BODY_W,
@@ -9,13 +9,30 @@ import {
   TICKS_PER_SEC,
   W,
   createActor,
-  createSoil,
   moveToSurface,
   step,
   type Actor,
   type Input,
   type Soil,
 } from '@/lib/game/engine'
+import { createNpc, npcInput, type Npc } from '@/lib/game/npc'
+import { MARK_MS, REFILL_MS, freeActor, marksAt, soilAt } from '@/lib/game/refill'
+import { advance, statusOf } from '@/lib/game/timeline'
+import {
+  digsLeft,
+  exposure,
+  hardenMs,
+  pickBuryX,
+  refreshLog,
+  resolveShovel,
+  spotsOf,
+  type Spot,
+} from '@/lib/game/treasure'
+import { EXAMPLE_REPLIES, STONE_QUESTIONS } from '@/lib/content/texts'
+import { convertText } from '@/lib/gemini/client'
+import { SAMPLE_MINERALS } from '@/lib/mineral/samples'
+import { drawMineral } from '@/lib/mineral/shape'
+import { START_X, createSave } from '@/lib/start'
 import {
   DAY,
   HOUR,
@@ -23,7 +40,6 @@ import {
   currentTime,
   loadGame,
   recordDig,
-  refreshDigLog,
   saveGame,
   startOfDay,
   type Hole,
@@ -38,81 +54,9 @@ import {
 
 type Tab = 'ground' | 'dug' | 'mine'
 
-const PALETTES: Record<string, Palette> = {
-  crystal: ['#1d3a4a', '#3f7f9a', '#7cc4d8', '#c3ecf4', '#ffffff'],
-  amber: ['#4a2a08', '#a3600f', '#e09a2a', '#f7cf6e', '#fff3c4'],
-  obsidian: ['#0b0a10', '#1f1b2b', '#3a3350', '#6b628a', '#cfc8ee'],
-  amethyst: ['#2c1740', '#5e3489', '#9a63c9', '#cfa6ef', '#f6ecff'],
-  lapis: ['#0e1840', '#1f3a8c', '#3d64c8', '#8fb0f0', '#f3d46a'],
-  jade: ['#123222', '#2c6b48', '#56a676', '#9fd8b0', '#e8fff0'],
-  ruby: ['#3a0d14', '#8a1f2e', '#d0435a', '#f39aa6', '#fff0f2'],
-  topaz: ['#3e2a06', '#9a6d12', '#e3b33a', '#f8e08a', '#fffbe6'],
-}
 const STONE: Palette = ['#1e1c22', '#4a4652', '#77727f', '#a39fac', '#d8d4df']
 
 const HARDEN_LABEL = ['1시간', '6시간', '1일', '3일', '7일', '14일', '30일', '90일', '180일', '365일']
-const HARDEN_HOURS = [1, 6, 24, 72, 168, 336, 720, 2160, 4320, 8760]
-
-type Sample = { id: string; mineral: Mineral; text: string; level: number; daysAgo: number; reply?: string }
-const SAMPLES: Sample[] = [
-  {
-    id: 's1',
-    mineral: { name: '메아리 수정', desc: '', palette: PALETTES.crystal, seed: 11 },
-    text: '수업 중에 교수님을 엄마라고 불렀다. 앞줄이 다 돌아봤다.',
-    level: 4,
-    daysAgo: 60,
-    reply: '나도 지난주에 그랬어. 난 아빠라고 했어.',
-  },
-  {
-    id: 's2',
-    mineral: { name: '헛손질 호박석', desc: '', palette: PALETTES.amber, seed: 23 },
-    text: '모르는 사람이 손을 흔들길래 반갑게 인사했다. 내 뒷사람한테 한 거였다.',
-    level: 2,
-    daysAgo: 5,
-    reply: '그 사람도 집에 가서 네 생각 했을걸.',
-  },
-  {
-    id: 's3',
-    mineral: { name: '식은땀 흑요석', desc: '', palette: PALETTES.obsidian, seed: 37 },
-    text: '친구 흉을 보는 메시지를 그 친구한테 보냈다.',
-    level: 9,
-    daysAgo: 240,
-  },
-  {
-    id: 's4',
-    mineral: { name: '스텝 자수정', desc: '', palette: PALETTES.amethyst, seed: 41 },
-    text: '엘리베이터에 혼자인 줄 알고 춤을 췄다. 문이 열려 있었다.',
-    level: 3,
-    daysAgo: 150,
-    reply: '본 사람은 하루 종일 기분 좋았을 거야.',
-  },
-  {
-    id: 's5',
-    mineral: { name: '유턴 청금석', desc: '', palette: PALETTES.lapis, seed: 53 },
-    text: '알바 첫날 큰 소리로 퇴근 인사를 하고 창고로 들어갔다. 나올 수가 없었다.',
-    level: 5,
-    daysAgo: 180,
-  },
-  {
-    id: 's6',
-    mineral: { name: '미지근 옥', desc: '', palette: PALETTES.jade, seed: 67 },
-    text: '카페에서 따뜻한 아이스 아메리카노를 시켰다. 직원분이 한참 생각했다.',
-    level: 1,
-    daysAgo: 1,
-    reply: '그래서 뭐가 나왔는지가 제일 궁금해.',
-  },
-]
-
-const QUESTIONS = ['최근에 이불 찬 일은?', '지금 생각해도 얼굴이 빨개지는 말실수는?', '아무도 못 봤기를 바라는 순간은?']
-
-const AI_MINERALS: { name: string; desc: string; palette: Palette }[] = [
-  { name: '홍조 루비', desc: '떠올릴 때마다 얼굴이 달아오르는 붉은 돌', palette: PALETTES.ruby },
-  { name: '이불킥 황옥', desc: '밤마다 발끝이 저절로 움직이게 만드는 노란 돌', palette: PALETTES.topaz },
-  { name: '말실수 석영', desc: '입보다 마음이 늦게 따라온 날 생긴 투명한 돌', palette: PALETTES.crystal },
-  { name: '삐끗 자수정', desc: '한 박자 어긋난 순간이 굳어 생긴 보랏빛 돌', palette: PALETTES.amethyst },
-]
-
-const EXAMPLE_REPLIES = ['괜찮아, 다들 한 번씩 그래.', '읽다가 소리 내서 웃었어. 고마워.']
 
 const GUIDE_INIT = '왼쪽으로 움직이고 오른쪽 버튼으로 파요. 아래로 갈수록 오래전에 묻힌 글이에요'
 const GUIDE_SHINE = '뭔가 반짝여요. 조금만 더 파 보세요'
@@ -121,16 +65,6 @@ const GUIDE_EDGE = '단단해서 더는 못 파요. 다른 쪽으로 파 보세�
 const GUIDE_DONE = '오늘은 다 팠어요. 자정에 다시 팔 수 있어요'
 
 /* ───────────────────────── 도트 도우미 ───────────────────────── */
-
-function rng(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 function hash(x: number, y: number, s: number) {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 982451653)
@@ -148,24 +82,6 @@ function mix(a: RGB, b: RGB, t: number): RGB {
 }
 function shade(c: RGB, f: number): RGB {
   return f >= 0 ? mix(c, [255, 255, 255], f) : mix(c, [0, 0, 0], -f)
-}
-
-function gemGrid(seed: number) {
-  const N = 12
-  const r = rng(seed)
-  const g: number[][] = Array.from({ length: N }, () => Array(N).fill(-1))
-  const top = 1 + Math.floor(r() * 2)
-  const bottom = N - 1 - Math.floor(r() * 2)
-  const widest = top + 1 + Math.floor(r() * (bottom - top - 2))
-  const maxHalf = 3.2 + r() * 2.2
-  const cx = 5.5 + (r() - 0.5)
-  for (let y = top; y <= bottom; y++) {
-    const t = y <= widest ? (y - top + 1) / (widest - top + 1) : (bottom - y + 1) / (bottom - widest + 1)
-    const half = maxHalf * Math.pow(t, 0.7) + (r() - 0.5) * 0.8
-    const shift = (r() - 0.5) * 0.6
-    for (let x = 0; x < N; x++) if (Math.abs(x - (cx + shift)) <= half) g[y][x] = 2
-  }
-  return shadeGrid(g, cx, widest)
 }
 
 function stoneGrid() {
@@ -210,12 +126,13 @@ function shadeGrid(g: number[][], cx: number, cy: number) {
 }
 
 function PixelMineral({ mineral, size = 48 }: { mineral: Mineral; size?: number }) {
-  const cells = useMemo(() => gemGrid(mineral.seed), [mineral.seed])
+  const { palette, seed } = mineral
+  const grid = useMemo(() => drawMineral(palette, seed), [palette, seed])
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true">
-      {cells.map((c) => (
-        <rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width={1} height={1} fill={mineral.palette[c.v]} />
-      ))}
+      {grid.flatMap((row, y) =>
+        row.map((c, x) => c && <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={c} />),
+      )}
     </svg>
   )
 }
@@ -280,20 +197,10 @@ const GW = W
 const GH = SKY + H
 const CHARS: { x: number; outfit: Outfit; facing: 1 | -1; me: boolean }[] = [
   { x: 16, outfit: OUTFIT_A, facing: 1, me: false },
-  { x: 66, outfit: OUTFIT_ME, facing: 1, me: true },
+  { x: START_X, outfit: OUTFIT_ME, facing: 1, me: true },
   { x: 112, outfit: OUTFIT_B, facing: -1, me: false },
 ]
 const ME = CHARS.findIndex((c) => c.me)
-
-/* 처음부터 있는 굴. 캐릭터 몸(8×12)보다 넓어서 들어갈 수 있다 */
-type StartHole = { x: number; y: number; w: number; h: number; kind: 'open' | 'filled' }
-const HOLES: StartHole[] = [
-  { x: 34, y: 0, w: 10, h: 26, kind: 'open' },
-  { x: 34, y: 26, w: 10, h: 24, kind: 'filled' },
-  { x: 96, y: 0, w: 10, h: 40, kind: 'open' },
-  { x: 74, y: 26, w: 22, h: 14, kind: 'open' },
-  { x: 74, y: 40, w: 10, h: 18, kind: 'filled' },
-]
 
 const SKY_TOP = hex('#141932')
 const SKY_LOW = hex('#2a3058')
@@ -303,45 +210,52 @@ const SOIL_DARK = hex('#2f1e17')
 const CAVITY = hex('#100b0a')
 
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string }
-/** unsaved는 마지막으로 저장한 뒤에 굴을 더 팠다는 뜻이다 */
-type World = { soil: Soil; actors: Actor[]; particles: Particle[]; holes: Hole[]; unsaved: boolean }
-
-/** 저장된 굴을 파낸 땅을 만들고, 모두 땅 위에 세운다 */
-function createWorld(holes: Hole[]): World {
-  const soil = createSoil()
-  for (const h of holes) for (const cell of h.cells) soil[cell] = 0
-  const actors = CHARS.map((c) => createActor(c.x, c.facing))
-  for (const a of actors) moveToSurface(soil, a)
-  return { soil, actors, particles: [], holes, unsaved: false }
+type World = {
+  soil: Soil
+  /** 칸마다 메운 자국의 밝은 정도(0~1) */
+  marks: Float32Array
+  actors: Actor[]
+  /** 예시 캐릭터의 생각. 내 자리는 null */
+  npcs: (Npc | null)[]
+  particles: Particle[]
+  holes: Hole[]
+  /** 흙이 통째로 바뀌었으니 땅을 다시 칠하라는 뜻이다 */
+  repaint: boolean
 }
 
-/** 처음 들어온 사람의 땅 */
-function createSave(): SaveData {
-  const now = Date.now()
-  const posts = SAMPLES.map((p, i): Post => {
-    const buriedAt = now - p.daysAgo * DAY
-    const dugAt = now - (i + 1) * HOUR
-    return {
-      id: p.id,
-      text: p.text,
-      author: '익명',
-      level: p.level,
-      mineral: p.mineral,
-      buriedAt,
-      hardenAt: buriedAt + HARDEN_HOURS[p.level - 1] * HOUR,
-      x: 0,
-      dugAt,
-      replies: p.reply ? [{ id: `${p.id}-r`, text: p.reply, at: dugAt, from: 'example' }] : [],
-      example: true,
-      mine: false,
-    }
+/** 저장된 굴로 지금의 땅을 만들고, 모두 땅 위에 세운다 */
+function createWorld(holes: Hole[], now: number): World {
+  const soil = soilAt(holes, now)
+  const actors = CHARS.map((c) => createActor(c.x, c.facing))
+  for (const a of actors) {
+    moveToSurface(soil, a)
+    freeActor(soil, a)
+  }
+  return {
+    soil,
+    marks: marksAt(holes, now),
+    actors,
+    // 처음 몇 초는 땅 위에 서 있다가 움직인다
+    npcs: CHARS.map((c, i) => (c.me ? null : { ...createNpc((now + i * 7919) | 0), phase: 'rest', ticks: 180 + i * 60 })),
+    particles: [],
+    holes,
+    repaint: true,
+  }
+}
+
+/** 시간이 흐른 만큼 굴을 메운다. 날이 바뀌었으면 모두 땅 위에서 다시 시작한다 */
+function refillWorld(world: World, now: number, newDay: boolean) {
+  // 자국까지 사라진 굴은 버린다
+  world.holes = world.holes.filter((h) => now - h.dugAt < REFILL_MS + MARK_MS)
+  world.soil.set(soilAt(world.holes, now))
+  world.marks = marksAt(world.holes, now)
+  world.repaint = true
+  world.actors.forEach((a, i) => {
+    if (newDay) moveToSurface(world.soil, a)
+    const freed = freeActor(world.soil, a)
+    const npc = world.npcs[i]
+    if (npc && (newDay || freed)) world.npcs[i] = { ...createNpc(npc.seed), day: npc.day, holes: npc.holes }
   })
-  const holes = HOLES.filter((h) => h.kind === 'open').map((h): Hole => {
-    const cells: number[] = []
-    for (let y = h.y; y < h.y + h.h; y++) for (let x = h.x; x < h.x + h.w; x++) cells.push(y * W + x)
-    return { cells, dugAt: now - 2 * DAY }
-  })
-  return { posts, holes, digLog: { day: startOfDay(now), count: 0, shovels: 0 }, notis: [], hiddenIds: [], skippedMs: 0 }
 }
 
 function skyColor(x: number, y: number): RGB {
@@ -350,14 +264,17 @@ function skyColor(x: number, y: number): RGB {
   return mix(SKY_TOP, SKY_LOW, y / SKY)
 }
 
-function soilColor(x: number, y: number): RGB {
-  if (y < 2) return shade(hex(y === 0 ? '#6aa84f' : '#4f8a3c'), (hash(x, y, 3) - 0.5) * 0.15)
-  const t = (y - 2) / (H - 3)
-  let c = t < 0.5 ? mix(SOIL_LIGHT, SOIL_MID, t / 0.5) : mix(SOIL_MID, SOIL_DARK, (t - 0.5) / 0.5)
-  c = shade(c, (hash(x, y, 5) - 0.5) * 0.16)
-  if (hash(x, y, 6) < 0.03) c = shade(c, -0.25)
-  const filled = HOLES.some((h) => h.kind === 'filled' && x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h)
-  return filled ? shade(c, hash(x, y, 8) < 0.3 ? 0.18 : 0.08) : c
+/** mark는 메운 자국의 밝은 정도 */
+function soilColor(x: number, y: number, mark = 0): RGB {
+  let c: RGB
+  if (y < 2) c = shade(hex(y === 0 ? '#6aa84f' : '#4f8a3c'), (hash(x, y, 3) - 0.5) * 0.15)
+  else {
+    const t = (y - 2) / (H - 3)
+    c = t < 0.5 ? mix(SOIL_LIGHT, SOIL_MID, t / 0.5) : mix(SOIL_MID, SOIL_DARK, (t - 0.5) / 0.5)
+    c = shade(c, (hash(x, y, 5) - 0.5) * 0.16)
+    if (hash(x, y, 6) < 0.03) c = shade(c, -0.25)
+  }
+  return mark > 0 ? shade(c, mark * (hash(x, y, 8) < 0.3 ? 0.24 : 0.13)) : c
 }
 
 function paint(img: ImageData, x: number, y: number, c: RGB) {
@@ -367,16 +284,34 @@ function paintCavity(img: ImageData, x: number, y: number) {
   paint(img, x, y + SKY, shade(CAVITY, (hash(x, y, 7) - 0.5) * 0.2))
 }
 
-function paintGround(soil: Soil) {
+function paintGround({ soil, marks }: World) {
   const img = new ImageData(GW, GH)
   for (let x = 0; x < W; x++) {
     for (let y = 0; y < SKY; y++) paint(img, x, y, skyColor(x, y))
     for (let y = 0; y < H; y++) {
-      if (soil[y * W + x]) paint(img, x, y + SKY, soilColor(x, y))
+      const i = y * W + x
+      if (soil[i]) paint(img, x, y + SKY, soilColor(x, y, marks[i]))
       else paintCavity(img, x, y)
     }
   }
   return img
+}
+
+/** 다 굳은 글의 광물을, 흙이 파여 드러난 칸만 그린다 */
+function drawMinerals(ctx: CanvasRenderingContext2D, soil: Soil, posts: Post[], spots: Map<string, Spot>, now: number) {
+  for (const p of posts) {
+    const spot = spots.get(p.id)
+    if (!spot || p.dugAt !== null || now < p.hardenAt || exposure(soil, spot) === 0) continue
+    drawMineral(p.mineral.palette, p.mineral.seed, 6).forEach((row, dy) =>
+      row.forEach((color, dx) => {
+        const x = spot.x + dx
+        const y = spot.y + dy
+        if (!color || soil[y * W + x]) return
+        ctx.fillStyle = color
+        ctx.fillRect(x, y + SKY, 1, 1)
+      }),
+    )
+  }
 }
 
 function drawActor(ctx: CanvasRenderingContext2D, a: Actor, outfit: Outfit) {
@@ -527,7 +462,9 @@ const ARROWS: Record<string, [number, number]> = {
 
 function GroundView({
   world,
-  skippedMs,
+  live,
+  clock,
+  onShovel,
   paused,
   guide,
   setGuide,
@@ -536,7 +473,9 @@ function GroundView({
   onReset,
 }: {
   world: World
-  skippedMs: number
+  live: RefObject<Live>
+  clock: () => number
+  onShovel: (removed: number[]) => { found: boolean; glimpse: boolean }
   paused: boolean
   guide: string
   setGuide: (g: string) => void
@@ -576,20 +515,41 @@ function GroundView({
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d')
     if (!ctx) return
-    const { soil, actors } = world
-    const img = paintGround(soil)
+    let img = paintGround(world)
+    world.repaint = false
+    let spots = new Map<string, Spot>()
+    let spotsFor: Post[] | null = null
+    let spotsAt = 0
+
+    /** 광물의 자리. 글이 바뀌었거나 1초가 지났을 때만 다시 계산한다 */
+    const locate = () => {
+      const { posts } = live.current
+      const now = clock()
+      if (posts !== spotsFor || Math.abs(now - spotsAt) > 1000) {
+        spots = spotsOf(posts, now)
+        spotsFor = posts
+        spotsAt = now
+      }
+      return { posts, now }
+    }
 
     const draw = () => {
+      if (world.repaint) {
+        img = paintGround(world)
+        world.repaint = false
+      }
+      const { posts, now } = locate()
       ctx.putImageData(img, 0, 0)
-      actors.forEach((a, i) => {
+      drawMinerals(ctx, world.soil, posts, spots, now)
+      world.actors.forEach((a, i) => {
         if (i !== ME) drawActor(ctx, a, CHARS[i].outfit)
       })
-      drawActor(ctx, actors[ME], CHARS[ME].outfit)
+      drawActor(ctx, world.actors[ME], CHARS[ME].outfit)
       for (const p of world.particles) {
         ctx.fillStyle = p.color
         ctx.fillRect(Math.round(p.x), Math.round(p.y) + SKY, 1, 1)
       }
-      actors.forEach((a, i) => {
+      world.actors.forEach((a, i) => {
         const el = labelRefs.current[i]
         if (!el) return
         el.style.left = `${((a.x + BODY_W / 2) / GW) * 100}%`
@@ -597,31 +557,51 @@ function GroundView({
       })
     }
 
+    const scatter = (removed: number[]) => {
+      for (const cell of removed) {
+        const x = cell % W
+        const y = Math.floor(cell / W)
+        paintCavity(img, x, y)
+        if (Math.random() < 0.5) {
+          const [r, g, b] = soilColor(x, y)
+          world.particles.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 0.9,
+            vy: -0.4 - Math.random() * 0.7,
+            life: 30 + Math.random() * 15,
+            color: `rgb(${r} ${g} ${b})`,
+          })
+        }
+      }
+    }
+
     const tick = () => {
+      const { posts, now } = locate()
+      const { soil, actors, npcs } = world
+      const done = digsLeft(live.current.digLog, now) === 0
+      let found = false
       actors.forEach((a, i) => {
-        const { removed, blocked } = step(soil, a, i === ME ? input.current : NO_INPUT)
-        if (removed.length) {
-          recordDig(world.holes, removed, currentTime(skippedMs))
-          world.unsaved = true
-        }
-        for (const cell of removed) {
-          const x = cell % W
-          const y = Math.floor(cell / W)
-          paintCavity(img, x, y)
-          if (Math.random() < 0.5) {
-            const [r, g, b] = soilColor(x, y)
-            world.particles.push({
-              x,
-              y,
-              vx: (Math.random() - 0.5) * 0.9,
-              vy: -0.4 - Math.random() * 0.7,
-              life: 30 + Math.random() * 15,
-              color: `rgb(${r} ${g} ${b})`,
-            })
+        const npc = npcs[i]
+        if (npc) {
+          const minerals = posts.filter((p) => p.dugAt === null).map((p) => spots.get(p.id)!)
+          const { removed } = step(soil, a, npcInput(npc, { soil, actor: a, minerals, day: startOfDay(now) }))
+          if (removed.length) {
+            recordDig(world.holes, removed, now)
+            scatter(removed)
           }
+          return
         }
-        if (removed.length) setGuide(GUIDE_INIT)
-        else if (blocked) setGuide(blocked === 'edge' ? GUIDE_EDGE : GUIDE_EMPTY)
+        // 오늘 몫을 다 캤으면 파내기만 막고 이동은 그대로 둔다
+        if (done && input.current.dig) setGuide(GUIDE_DONE)
+        const { removed, blocked } = step(soil, a, done ? { ...input.current, dig: false } : input.current)
+        if (removed.length) {
+          recordDig(world.holes, removed, now)
+          scatter(removed)
+          const shovel = onShovel(removed)
+          found = shovel.found
+          if (!found) setGuide(shovel.glimpse ? GUIDE_SHINE : GUIDE_INIT)
+        } else if (blocked) setGuide(blocked === 'edge' ? GUIDE_EDGE : GUIDE_EMPTY)
       })
       for (const p of world.particles) {
         p.x += p.vx
@@ -630,6 +610,7 @@ function GroundView({
         p.life--
       }
       world.particles = world.particles.filter((p) => p.life > 0)
+      return found
     }
 
     draw()
@@ -639,15 +620,17 @@ function GroundView({
     let frame = requestAnimationFrame(function loop(now) {
       owed += Math.min(100, Math.max(0, now - last))
       last = now
-      while (owed >= 1000 / TICKS_PER_SEC) {
-        tick()
+      let found = false
+      while (!found && owed >= 1000 / TICKS_PER_SEC) {
+        found = tick()
         owed -= 1000 / TICKS_PER_SEC
       }
       draw()
-      frame = requestAnimationFrame(loop)
+      // 무언가 캐면 결과 창이 뜨면서 이 효과가 다시 시작된다
+      if (!found) frame = requestAnimationFrame(loop)
     })
     return () => cancelAnimationFrame(frame)
-  }, [world, skippedMs, paused, setGuide])
+  }, [world, live, clock, onShovel, paused, setGuide])
 
   // 방향키는 이동하기, 스페이스바는 파내기와 같다
   useEffect(() => {
@@ -764,7 +747,7 @@ function GroundView({
         </div>
       </div>
 
-      <p className="px-5 py-2 text-center text-sm leading-relaxed text-muted-foreground text-pretty" aria-live="polite">
+      <p className="flex min-h-[3.85rem] shrink-0 items-center justify-center px-5 py-2 text-center text-sm leading-relaxed text-muted-foreground text-pretty" aria-live="polite">
         {guide}
       </p>
 
@@ -843,40 +826,52 @@ function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMove: (x:
 
 /* ───────────────────────── 묻기 창 ───────────────────────── */
 
-function maskNames(text: string) {
-  return text
-    .replace(/(^|\s)([가-힣]{2})(가|씨)(?=\s)/g, '$1○○$3')
-    .replace(/([가-힣]{2,3})(씨|이가|이랑|이한테|이네)/g, '○○$2')
-}
+/** 쓰다 만 글. 창을 닫아도 남지만, 가리기 전의 원문이라 저장하지는 않는다 */
+type Draft = { text: string; mode: 'anon' | 'nick'; nick: string; level: number | null }
+const EMPTY_DRAFT: Draft = { text: '', mode: 'anon', nick: '', level: null }
+
+const newSeed = () => Math.floor(Math.random() * 2 ** 31)
 
 function BuryModal({
   question,
+  draft,
+  setDraft,
   onClose,
   onBury,
 }: {
   question?: string
+  draft: Draft
+  setDraft: (d: Draft) => void
   onClose: () => void
   onBury: (p: { text: string; author: string; level: number; mineral: Mineral }) => void
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1)
-  const [text, setText] = useState('')
-  const [mode, setMode] = useState<'anon' | 'nick'>('anon')
-  const [nick, setNick] = useState('')
-  const [level, setLevel] = useState<number | null>(null)
+  const { text, mode, nick, level } = draft
   const [loading, setLoading] = useState(false)
   const [masked, setMasked] = useState('')
   const [mineral, setMineral] = useState<Mineral | null>(null)
+  const [failed, setFailed] = useState(false)
+  /** 마지막으로 광물로 바꾼 글. 「뒤로」 갔다가 고치지 않고 오면 다시 보내지 않는다 */
+  const [converted, setConverted] = useState<string | null>(null)
 
-  const next = () => {
-    setLoading(true)
-    setTimeout(() => {
-      const seed = Math.floor(Math.random() * 100000)
-      const pick = AI_MINERALS[seed % AI_MINERALS.length]
-      setMineral({ name: pick.name, desc: pick.desc, palette: pick.palette, seed })
-      setMasked(maskNames(text))
-      setLoading(false)
+  const next = async () => {
+    if (text === converted) {
       setStep(2)
-    }, 1200)
+      return
+    }
+    setLoading(true)
+    const r = await convertText(text)
+    if (r.ok) setMineral({ ...r.mineral, palette: r.mineral.palette as Palette, seed: newSeed() })
+    else {
+      // 광물만 샘플로 하고, 글은 쓴 그대로 둔다
+      const { name, desc, palette } = SAMPLE_MINERALS[Math.floor(Math.random() * SAMPLE_MINERALS.length)]
+      setMineral({ name, desc, palette: [...palette] as Palette, seed: newSeed() })
+    }
+    setMasked(r.ok ? r.text : text)
+    setFailed(!r.ok)
+    setConverted(text)
+    setLoading(false)
+    setStep(2)
   }
 
   const bury = () => {
@@ -917,7 +912,8 @@ function BuryModal({
               id="bury-text"
               value={text}
               maxLength={500}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+              disabled={loading}
               placeholder="창피했던 일을 적어 주세요"
               rows={5}
               className="w-full resize-none rounded-xl border border-input bg-background p-3 text-base leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:outline-2 focus:outline-ring"
@@ -938,7 +934,7 @@ function BuryModal({
                   key={v}
                   type="button"
                   aria-pressed={mode === v}
-                  onClick={() => setMode(v)}
+                  onClick={() => setDraft({ ...draft, mode: v })}
                   className={`h-10 flex-1 rounded-lg border text-sm ${
                     mode === v ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground'
                   }`}
@@ -956,7 +952,7 @@ function BuryModal({
                   id="bury-nick"
                   value={nick}
                   maxLength={10}
-                  onChange={(e) => setNick(e.target.value)}
+                  onChange={(e) => setDraft({ ...draft, nick: e.target.value })}
                   placeholder="10자까지, 비워 두면 익명"
                   className="h-10 rounded-lg border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground/60 focus:outline-2 focus:outline-ring"
                 />
@@ -972,7 +968,7 @@ function BuryModal({
                   key={n}
                   type="button"
                   aria-pressed={level === n}
-                  onClick={() => setLevel(n)}
+                  onClick={() => setDraft({ ...draft, level: n })}
                   className={`h-10 rounded-lg border font-pixel text-sm ${
                     level === n ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-foreground'
                   }`}
@@ -1009,7 +1005,7 @@ function BuryModal({
           </div>
           <div className="flex flex-col gap-1">
             <label htmlFor="bury-masked" className="text-sm font-medium">
-              이름을 가린 글
+              {failed ? '내가 쓴 글' : '이름을 가린 글'}
             </label>
             <textarea
               id="bury-masked"
@@ -1019,7 +1015,9 @@ function BuryModal({
               rows={5}
               className="w-full resize-none rounded-xl border border-input bg-background p-3 text-base leading-relaxed text-foreground focus:outline-2 focus:outline-ring"
             />
-            <p className="text-xs text-muted-foreground">가려지지 않은 이름이 있으면 고쳐 주세요</p>
+            <p className={`text-xs ${failed ? 'font-bold text-primary' : 'text-muted-foreground'}`} role="status">
+              {failed ? '이름을 자동으로 못 가렸어요. 직접 확인해 주세요' : '가려지지 않은 이름이 있으면 고쳐 주세요'}
+            </p>
           </div>
           <div className="flex gap-2">
             <GhostButton onClick={() => setStep(1)} className="flex-1">
@@ -1107,10 +1105,10 @@ function BuryScene({ mineral, onDone }: { mineral: Mineral; onDone: () => void }
               />
             ))}
           {phase === 2 && (
-            <svg x={hole.x + 0.5} y={hole.y + 2} width={6} height={6} viewBox="0 0 12 12">
-              {gemGrid(mineral.seed).map((c) => (
-                <rect key={`g-${c.x}-${c.y}`} x={c.x} y={c.y} width={1} height={1} fill={mineral.palette[c.v]} />
-              ))}
+            <svg x={hole.x + 0.5} y={hole.y + 2} width={6} height={6} viewBox="0 0 6 6">
+              {drawMineral(mineral.palette, mineral.seed, 6).flatMap((row, y) =>
+                row.map((c, x) => c && <rect key={`g-${x}-${y}`} x={x} y={y} width={1} height={1} fill={c} />),
+              )}
             </svg>
           )}
           {phase >= 3 &&
@@ -1176,7 +1174,7 @@ function PostResult({
             {post.replies.map((r) => (
               <li key={r.id} className="flex items-start gap-2 rounded-lg bg-secondary px-3 py-2 text-sm leading-relaxed">
                 <span className="flex-1">{r.text}</span>
-                {r.from === 'example' && <ExampleBadge />}
+                <ExampleBadge label={r.from === 'example' ? '예시' : '나'} />
               </li>
             ))}
           </ul>
@@ -1338,7 +1336,7 @@ function DugCard({
                 ↳
               </span>
               <span className="flex-1">{r.text}</span>
-              {r.from === 'example' && <ExampleBadge />}
+              <ExampleBadge label={r.from === 'example' ? '예시' : '나'} />
             </p>
           ))
         )}
@@ -1388,8 +1386,6 @@ function DugCard({
 
 /* ───────────────────────── 내가 묻은 글 화면 ───────────────────────── */
 
-const hasExampleReply = (p: Post) => p.replies.some((r) => r.from === 'example')
-
 function MineView({
   posts,
   now,
@@ -1404,8 +1400,9 @@ function MineView({
   onBury: () => void
 }) {
   const statusLabel = (p: Post) => {
-    if (p.dugAt !== null) return hasExampleReply(p) ? '답장 옴' : '캐짐'
-    return now < p.hardenAt ? `굳는 중, ${fmtDuration((p.hardenAt - now) / HOUR)} 남음` : '다 굳음'
+    const status = statusOf(p, now)
+    if (status.kind === 'hardening') return `굳는 중, ${fmtDuration(status.remainingMs / HOUR)} 남음`
+    return { hardened: '다 굳음', dug: '캐짐', replied: '답장 옴' }[status.kind]
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
@@ -1459,7 +1456,7 @@ function MineView({
                               ↳
                             </span>
                             <span className="flex-1">{r.text}</span>
-                            {r.from === 'example' && <ExampleBadge />}
+                            <ExampleBadge label={r.from === 'example' ? '예시' : '나'} />
                           </p>
                         ))
                       )}
@@ -1516,35 +1513,46 @@ function NotiModal({ notis, onPick, onClose }: { notis: Noti[]; onPick: (n: Noti
 
 /* ───────────────────────── 페이지 ───────────────────────── */
 
-const DAILY_DIGS = 3
 let uid = 0
 const newId = (p: string) => `${p}-${Date.now()}-${uid++}`
+
+/** 굴을 뺀 저장 내용. 굴은 매 순간 바뀌어서 world가 따로 갖는다 */
+type Live = Omit<SaveData, 'holes'>
 
 export default function Page() {
   const [saved, setSaved] = useState<SaveData | null>(null)
   // 저장된 내용은 브라우저에만 있어서, 화면이 뜬 뒤에 읽는다
-  useEffect(() => setSaved(loadGame() ?? createSave()), [])
+  useEffect(() => setSaved(loadGame() ?? createSave(Date.now())), [])
   return saved ? <Game saved={saved} /> : <div className="min-h-dvh bg-background" />
 }
 
 function Game({ saved }: { saved: SaveData }) {
   const [tab, setTab] = useState<Tab>('ground')
-  const [skippedMs, setSkippedMs] = useState(saved.skippedMs)
+  const [game, setGame] = useState<Live>(() => {
+    const { holes: _, ...rest } = saved
+    return rest
+  })
+  // 게임 루프는 화면이 다시 그려지기를 기다리지 않고 여기서 최신 값을 읽는다
+  const live = useRef(game)
+  const update = useCallback((patch: Partial<Live>) => {
+    live.current = { ...live.current, ...patch }
+    setGame(live.current)
+  }, [])
+  const clock = useCallback(() => currentTime(live.current.skippedMs), [])
+
   const [now, setNow] = useState(() => currentTime(saved.skippedMs))
-  const [digLog, setDigLog] = useState(() => refreshDigLog(saved.digLog, now))
+  const [world, setWorld] = useState(() => createWorld(saved.holes, now))
   const [guide, setGuide] = useState(GUIDE_INIT)
-  const [posts, setPosts] = useState(saved.posts)
-  const [hiddenIds, setHiddenIds] = useState(saved.hiddenIds)
-  const [notis, setNotis] = useState(saved.notis)
   const [bury, setBury] = useState<{ question?: string } | null>(null)
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   const [result, setResult] = useState<{ type: 'post'; id: string } | { type: 'stone'; q: string } | null>(null)
   const [notiOpen, setNotiOpen] = useState(false)
-  const [world, setWorld] = useState(() => createWorld(saved.holes))
   const [confirm, setConfirm] = useState<{ message: string; label: string; onConfirm: () => void } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
 
-  const remaining = Math.max(0, DAILY_DIGS - digLog.count)
+  const { posts, notis, hiddenIds } = game
+  const remaining = digsLeft(game.digLog, now)
   const mine = posts.filter((p) => p.mine)
   const dug = posts
     .filter((p) => p.dugAt !== null && !hiddenIds.includes(p.id))
@@ -1557,69 +1565,86 @@ function Game({ saved }: { saved: SaveData }) {
     setGuide(remaining > 0 ? `오늘 ${remaining}개 더 캘 수 있어요. 위로 밀면 벽을 짚고 올라가요` : GUIDE_DONE)
   }
 
-  // 굴 말고 다른 것이 바뀌면 바로 저장한다
-  const save = useCallback(() => {
-    saveGame({ posts, holes: world.holes, digLog, notis, hiddenIds, skippedMs })
-    world.unsaved = false
-  }, [posts, world, digLog, notis, hiddenIds, skippedMs])
-  useEffect(save, [save])
-
-  // 굴은 파는 동안 1초에 한 번, 그리고 화면을 떠날 때 저장한다
+  // 1초마다, 그리고 화면을 떠날 때 저장한다
   useEffect(() => {
-    const saveHoles = () => {
-      if (world.unsaved) save()
+    let lastLive: Live | null = null
+    let lastCells = -1
+    const save = () => {
+      const { holes } = world
+      const cells = holes.reduce((n, h) => n + h.cells.length, 0)
+      if (live.current === lastLive && cells === lastCells) return
+      if (!saveGame({ ...live.current, holes })) return
+      lastLive = live.current
+      lastCells = cells
     }
-    const timer = setInterval(saveHoles, 1000)
-    window.addEventListener('pagehide', saveHoles)
-    document.addEventListener('visibilitychange', saveHoles)
+    save()
+    const timer = setInterval(save, 1000)
+    window.addEventListener('pagehide', save)
+    document.addEventListener('visibilitychange', save)
     return () => {
+      save()
       clearInterval(timer)
-      window.removeEventListener('pagehide', saveHoles)
-      document.removeEventListener('visibilitychange', saveHoles)
+      window.removeEventListener('pagehide', save)
+      document.removeEventListener('visibilitychange', save)
     }
-  }, [save, world])
+  }, [world])
 
-  // 시각을 바꾸고, 날이 바뀌었으면 개수를 채우고 땅 위로 옮긴다
+  // 시간이 흐른 만큼 글, 알림, 캘 수 있는 개수, 굴을 한꺼번에 바꾼다
   const moveClock = useCallback(
-    (at: number) => {
-      setNow(at)
-      const log = refreshDigLog(digLog, at)
-      if (log === digLog) return
-      setDigLog(log)
-      setGuide(GUIDE_INIT)
-      moveToSurface(world.soil, world.actors[ME])
+    (skippedMs: number) => {
+      const from = clock()
+      const to = currentTime(skippedMs)
+      const { posts, notis, digLog } = live.current
+      const next = advance(posts, from, to, EXAMPLE_REPLIES)
+      const log = refreshLog(digLog, to)
+      const newDay = log !== digLog
+      update({
+        skippedMs,
+        digLog: log,
+        ...(next.notis.length > 0 && { posts: next.posts, notis: [...next.notis.reverse(), ...notis] }),
+      })
+      refillWorld(world, to, newDay)
+      if (newDay) setGuide(GUIDE_INIT)
+      setNow(to)
     },
-    [digLog, world],
+    [clock, update, world],
   )
+  // 사이트를 닫아 둔 사이의 일을 먼저 처리하고, 10초마다 다시 본다
   useEffect(() => {
-    const timer = setInterval(() => moveClock(currentTime(skippedMs)), 10_000)
+    moveClock(live.current.skippedMs)
+    const timer = setInterval(() => moveClock(live.current.skippedMs), 10_000)
     return () => clearInterval(timer)
-  }, [moveClock, skippedMs])
+  }, [moveClock])
 
-  const advance = (h: number) => {
-    const before = currentTime(skippedMs)
-    const at = before + h * HOUR
-    const fresh: Noti[] = []
-    const notify = (postId: string, kind: Noti['kind']) =>
-      fresh.push({ id: newId('n'), postId, kind, at, read: false, example: true })
-    setPosts(
-      posts.map((p): Post => {
-        if (!p.mine) return p
-        if (p.dugAt === null) {
-          if (p.hardenAt > before) return p
-          notify(p.id, 'dug')
-          return { ...p, dugAt: at }
-        }
-        if (hasExampleReply(p)) return p
-        notify(p.id, 'reply')
-        const text = EXAMPLE_REPLIES[p.replies.length % EXAMPLE_REPLIES.length]
-        return { ...p, replies: [...p.replies, { id: newId('r'), text, at, from: 'example' }] }
-      }),
-    )
-    if (fresh.length) setNotis((n) => [...fresh.reverse(), ...n])
-    setSkippedMs(skippedMs + h * HOUR)
-    moveClock(at)
-  }
+  /** 내가 흙을 한 삽 팔 때마다 부른다 */
+  const onShovel = useCallback(
+    (removed: number[]) => {
+      const { posts, digLog } = live.current
+      const at = clock()
+      const { soil, marks } = world
+      const r = resolveShovel({
+        posts,
+        log: digLog,
+        soil,
+        removed,
+        now: at,
+        rand: Math.random,
+        isFilled: (cell) => marks[cell] > 0,
+      })
+      const moved = r.posts.some((p, i) => p !== posts[i])
+      update({ digLog: r.log, ...(moved && { posts: r.posts }) })
+      if (r.found) {
+        setNow(at)
+        setResult(
+          r.found.kind === 'post'
+            ? { type: 'post', id: r.found.post.id }
+            : { type: 'stone', q: STONE_QUESTIONS[Math.floor(Math.random() * STONE_QUESTIONS.length)] },
+        )
+      }
+      return { found: r.found !== null, glimpse: r.glimpse }
+    },
+    [clock, update, world],
+  )
 
   const reset = () =>
     setConfirm({
@@ -1627,15 +1652,13 @@ function Game({ saved }: { saved: SaveData }) {
       label: '지우기',
       onConfirm: () => {
         clearGame()
-        const first = createSave()
-        setSkippedMs(first.skippedMs)
-        setNow(currentTime(first.skippedMs))
-        setDigLog(first.digLog)
+        const at = Date.now()
+        const { holes, ...first } = createSave(at)
+        update(first)
+        setNow(at)
+        setWorld(createWorld(holes, at))
         setGuide(GUIDE_INIT)
-        setPosts(first.posts)
-        setHiddenIds(first.hiddenIds)
-        setNotis(first.notis)
-        setWorld(createWorld(first.holes))
+        setDraft(EMPTY_DRAFT)
         setExpanded(null)
         setConfirm(null)
       },
@@ -1647,13 +1670,11 @@ function Game({ saved }: { saved: SaveData }) {
   }
 
   const addDugReply = (id: string, text: string) =>
-    setPosts((all) =>
-      all.map((p) =>
-        p.id === id
-          ? { ...p, replies: [...p.replies, { id: newId('r'), text, at: currentTime(skippedMs), from: 'me' }] }
-          : p,
+    update({
+      posts: live.current.posts.map((p) =>
+        p.id === id ? { ...p, replies: [...p.replies, { id: newId('r'), text, at: clock(), from: 'me' }] } : p,
       ),
-    )
+    })
 
   const resultPost = result?.type === 'post' ? dug.find((p) => p.id === result.id) : undefined
 
@@ -1686,12 +1707,14 @@ function Game({ saved }: { saved: SaveData }) {
           {tab === 'ground' && (
             <GroundView
               world={world}
-              skippedMs={skippedMs}
+              live={live}
+              clock={clock}
+              onShovel={onShovel}
               paused={anyModal}
               guide={guide}
               setGuide={setGuide}
               onBury={() => setBury({})}
-              onTime={advance}
+              onTime={(h) => moveClock(live.current.skippedMs + h * HOUR)}
               onReset={reset}
             />
           )}
@@ -1705,7 +1728,7 @@ function Game({ saved }: { saved: SaveData }) {
                   message: '정말 신고할까요?',
                   label: '신고',
                   onConfirm: () => {
-                    setHiddenIds((h) => [...h, id])
+                    update({ hiddenIds: [...live.current.hiddenIds, id] })
                     setConfirm(null)
                     showToast('체험판에서는 내 화면에서만 숨겨져요')
                   },
@@ -1741,23 +1764,26 @@ function Game({ saved }: { saved: SaveData }) {
         {bury && (
           <BuryModal
             question={bury.question}
+            draft={draft}
+            setDraft={setDraft}
             onClose={() => {
               setBury(null)
             }}
             onBury={(p) => {
-              const at = currentTime(skippedMs)
+              const at = clock()
               const post: Post = {
                 id: newId('m'),
                 ...p,
                 buriedAt: at,
-                hardenAt: at + HARDEN_HOURS[p.level - 1] * HOUR,
-                x: Math.floor(Math.random() * W), // 겹치지 않는 자리 고르기는 페이즈 2에서 넣는다
+                hardenAt: at + hardenMs(p.level),
+                x: pickBuryX(live.current.posts, world.soil, at, Math.random),
                 dugAt: null,
                 replies: [],
                 example: false,
                 mine: true,
               }
-              setPosts((all) => [post, ...all])
+              update({ posts: [post, ...live.current.posts] })
+              setDraft(EMPTY_DRAFT)
               setNow(at)
               setTab('ground')
             }}
@@ -1782,7 +1808,7 @@ function Game({ saved }: { saved: SaveData }) {
             notis={notis}
             onClose={() => setNotiOpen(false)}
             onPick={(n) => {
-              setNotis((all) => all.map((x) => (x.id === n.id ? { ...x, read: true } : x)))
+              update({ notis: notis.map((x) => (x.id === n.id ? { ...x, read: true } : x)) })
               setNotiOpen(false)
               setTab('mine')
               setExpanded(n.postId)

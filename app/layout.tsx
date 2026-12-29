@@ -1,4 +1,3 @@
-import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Noto_Sans_KR } from 'next/font/google'
 import './globals.css'
@@ -11,8 +10,7 @@ const notoSansKr = Noto_Sans_KR({
 
 export const metadata: Metadata = {
   title: 'BuryGo — 창피한 일을 땅에 묻어요',
-  description: '창피했던 일을 광물로 바꿔 땅에 묻고, 누군가 묻은 글을 캐내 답장하는 BuryGo 화면 시안',
-  generator: 'v0.app',
+  description: '창피했던 일을 광물로 바꿔 땅에 묻고, 누군가 묻은 글을 캐내 답장하는 BuryGo',
   icons: {
     icon: [
       { url: '/icon-light-32x32.png', media: '(prefers-color-scheme: light)' },
@@ -42,7 +40,6 @@ export default function RootLayout({
       </head>
       <body className="antialiased">
         {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
   )

@@ -56,7 +56,7 @@ export type SaveData = {
 }
 
 const KEY = 'burygo'
-const VERSION = 1
+const VERSION = 2
 
 /** 감은 시간을 더한 현재 시각 */
 export const currentTime = (skippedMs: number) => Date.now() + skippedMs
