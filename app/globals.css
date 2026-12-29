@@ -65,21 +65,6 @@
   }
 }
 
-@keyframes burygo-pop {
-  0% {
-    transform: translate(0, 0);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(var(--dx), var(--dy));
-    opacity: 0;
-  }
-}
-
-.burygo-particle {
-  animation: burygo-pop 600ms steps(6) forwards;
-}
-
 @keyframes burygo-dig {
   0%,
   100% {

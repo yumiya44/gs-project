@@ -2,6 +2,20 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, X } from 'lucide-react'
+import {
+  BODY_W,
+  H,
+  NO_INPUT,
+  TICKS_PER_SEC,
+  W,
+  createActor,
+  createSoil,
+  moveToSurface,
+  step,
+  type Actor,
+  type Input,
+  type Soil,
+} from '@/lib/game/engine'
 
 /* ───────────────────────── 기본 데이터 ───────────────────────── */
 
@@ -130,6 +144,8 @@ const EXAMPLE_REPLIES = ['괜찮아, 다들 한 번씩 그래.', '읽다가 소�
 
 const GUIDE_INIT = '왼쪽으로 움직이고 오른쪽 버튼으로 파요. 아래로 갈수록 오래전에 묻힌 글이에요'
 const GUIDE_SHINE = '뭔가 반짝여요. 조금만 더 파 보세요'
+const GUIDE_EMPTY = '앞이 비었어요. 이동해서 더 파 보세요'
+const GUIDE_EDGE = '단단해서 더는 못 파요. 다른 쪽으로 파 보세요'
 const GUIDE_DONE = '오늘은 다 팠어요. 자정에 다시 팔 수 있어요'
 
 /* ───────────────────────── 도트 도우미 ───────────────────────── */
@@ -287,23 +303,24 @@ function DotPerson({ outfit, facing = 1, size = 48 }: { outfit: Outfit; facing?:
 
 /* ───────────────────────── 땅 그리기 ───────────────────────── */
 
-const GW = 90
-const GH = 120
-const GROUND_TOP = 20
+const SKY = 20
+const GW = W
+const GH = SKY + H
 const CHARS: { x: number; outfit: Outfit; facing: 1 | -1; me: boolean }[] = [
-  { x: 9, outfit: OUTFIT_A, facing: 1, me: false },
-  { x: 39, outfit: OUTFIT_ME, facing: 1, me: true },
-  { x: 68, outfit: OUTFIT_B, facing: -1, me: false },
+  { x: 16, outfit: OUTFIT_A, facing: 1, me: false },
+  { x: 66, outfit: OUTFIT_ME, facing: 1, me: true },
+  { x: 112, outfit: OUTFIT_B, facing: -1, me: false },
 ]
-type Hole = { x: number; y: number; w: number; h: number; kind: 'dug' | 'filling' | 'scar' }
+const ME = CHARS.findIndex((c) => c.me)
+
+/* 처음부터 있는 굴. 캐릭터 몸(8×12)보다 넓어서 들어갈 수 있다 */
+type Hole = { x: number; y: number; w: number; h: number; kind: 'open' | 'filled' }
 const HOLES: Hole[] = [
-  { x: 70, y: 0, w: 4, h: 26, kind: 'dug' },
-  { x: 54, y: 21, w: 20, h: 5, kind: 'dug' },
-  { x: 54, y: 26, w: 5, h: 10, kind: 'dug' },
-  { x: 14, y: 0, w: 4, h: 44, kind: 'filling' },
-  { x: 29, y: 46, w: 4, h: 18, kind: 'scar' },
-  { x: 29, y: 60, w: 17, h: 4, kind: 'scar' },
-  { x: 42, y: 60, w: 4, h: 22, kind: 'scar' },
+  { x: 34, y: 0, w: 10, h: 26, kind: 'open' },
+  { x: 34, y: 26, w: 10, h: 24, kind: 'filled' },
+  { x: 96, y: 0, w: 10, h: 40, kind: 'open' },
+  { x: 74, y: 26, w: 22, h: 14, kind: 'open' },
+  { x: 74, y: 40, w: 10, h: 18, kind: 'filled' },
 ]
 
 const SKY_TOP = hex('#141932')
@@ -313,60 +330,61 @@ const SOIL_MID = hex('#8a5a3a')
 const SOIL_DARK = hex('#2f1e17')
 const CAVITY = hex('#100b0a')
 
-function drawGround(ctx: CanvasRenderingContext2D, hours: number, facing: 1 | -1) {
-  const img = ctx.createImageData(GW, GH)
-  const sediment = Math.min(24, Math.round(Math.sqrt(hours) * 1.2))
-  const fillFrac = Math.min(1, 0.45 + hours / 300)
-  const put = (x: number, y: number, c: RGB) => {
-    const i = (y * GW + x) * 4
-    img.data[i] = c[0]
-    img.data[i + 1] = c[1]
-    img.data[i + 2] = c[2]
-    img.data[i + 3] = 255
-  }
-  const soilStart = GROUND_TOP + 2
-  for (let y = 0; y < GH; y++)
-    for (let x = 0; x < GW; x++) {
-      if (y < GROUND_TOP) {
-        let c = mix(SKY_TOP, SKY_LOW, y / GROUND_TOP)
-        if (y < GROUND_TOP - 6 && hash(x, y, 1) < 0.012) c = hex('#e8e4ff')
-        if (y === GROUND_TOP - 1 && hash(x, 0, 2) < 0.3) c = hex('#7ab35a')
-        put(x, y, c)
-        continue
-      }
-      if (y < soilStart) {
-        put(x, y, shade(hex(y === GROUND_TOP ? '#6aa84f' : '#4f8a3c'), (hash(x, y, 3) - 0.5) * 0.15))
-        continue
-      }
-      const t = (y - soilStart) / (GH - soilStart - 1)
-      let soil = t < 0.5 ? mix(SOIL_LIGHT, SOIL_MID, t / 0.5) : mix(SOIL_MID, SOIL_DARK, (t - 0.5) / 0.5)
-      soil = shade(soil, (hash(x, y, 5) - 0.5) * 0.16)
-      if (hash(x, y, 6) < 0.03) soil = shade(soil, -0.25)
-      const sy = y - soilStart - sediment
-      let c = soil
-      const hole = HOLES.find((h) => x >= h.x && x < h.x + h.w && sy >= h.y && sy < h.y + h.h)
-      if (hole?.kind === 'dug') c = shade(CAVITY, (hash(x, y, 7) - 0.5) * 0.2)
-      if (hole?.kind === 'scar') c = shade(soil, 0.14)
-      if (hole?.kind === 'filling') {
-        const filledFrom = hole.y + hole.h - Math.round(hole.h * fillFrac)
-        c = sy >= filledFrom ? shade(soil, hash(x, y, 8) < 0.3 ? 0.18 : 0.08) : shade(CAVITY, (hash(x, y, 7) - 0.5) * 0.2)
-      }
-      put(x, y, c)
+type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string }
+type World = { soil: Soil; actors: Actor[]; particles: Particle[] }
+
+function createWorld(): World {
+  const soil = createSoil()
+  for (const h of HOLES)
+    if (h.kind === 'open')
+      for (let y = h.y; y < h.y + h.h; y++) soil.fill(0, y * W + h.x, y * W + h.x + h.w)
+  return { soil, actors: CHARS.map((c) => createActor(c.x, c.facing)), particles: [] }
+}
+
+function skyColor(x: number, y: number): RGB {
+  if (y < SKY - 6 && hash(x, y, 1) < 0.012) return hex('#e8e4ff')
+  if (y === SKY - 1 && hash(x, 0, 2) < 0.3) return hex('#7ab35a')
+  return mix(SKY_TOP, SKY_LOW, y / SKY)
+}
+
+function soilColor(x: number, y: number): RGB {
+  if (y < 2) return shade(hex(y === 0 ? '#6aa84f' : '#4f8a3c'), (hash(x, y, 3) - 0.5) * 0.15)
+  const t = (y - 2) / (H - 3)
+  let c = t < 0.5 ? mix(SOIL_LIGHT, SOIL_MID, t / 0.5) : mix(SOIL_MID, SOIL_DARK, (t - 0.5) / 0.5)
+  c = shade(c, (hash(x, y, 5) - 0.5) * 0.16)
+  if (hash(x, y, 6) < 0.03) c = shade(c, -0.25)
+  const filled = HOLES.some((h) => h.kind === 'filled' && x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h)
+  return filled ? shade(c, hash(x, y, 8) < 0.3 ? 0.18 : 0.08) : c
+}
+
+function paint(img: ImageData, x: number, y: number, c: RGB) {
+  img.data.set([c[0], c[1], c[2], 255], (y * GW + x) * 4)
+}
+function paintCavity(img: ImageData, x: number, y: number) {
+  paint(img, x, y + SKY, shade(CAVITY, (hash(x, y, 7) - 0.5) * 0.2))
+}
+
+function paintGround(soil: Soil) {
+  const img = new ImageData(GW, GH)
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < SKY; y++) paint(img, x, y, skyColor(x, y))
+    for (let y = 0; y < H; y++) {
+      if (soil[y * W + x]) paint(img, x, y + SKY, soilColor(x, y))
+      else paintCavity(img, x, y)
     }
-  for (const ch of CHARS) {
-    const top = GROUND_TOP - 11
-    const f = ch.me ? facing : ch.facing
-    SPRITE.forEach((row, py) =>
-      row.split('').forEach((p, px) => {
-        if (p === '.') return
-        const dx = f === 1 ? px : 11 - px
-        const gx = ch.x + dx
-        const gy = top + py
-        if (gx >= 0 && gx < GW && gy >= 0 && gy < GH) put(gx, gy, hex(spriteColor(p, ch.outfit)))
-      }),
-    )
   }
-  ctx.putImageData(img, 0, 0)
+  return img
+}
+
+function drawActor(ctx: CanvasRenderingContext2D, a: Actor, outfit: Outfit) {
+  // 그림은 12칸이고 가운데 8칸이 몸이다. 맨 아랫줄은 땅에 꽂힌 삽날이라 한 칸 내려 그린다
+  SPRITE.forEach((row, py) =>
+    row.split('').forEach((p, px) => {
+      if (p === '.') return
+      ctx.fillStyle = spriteColor(p, outfit)
+      ctx.fillRect(a.x - 2 + (a.facing === 1 ? px : 11 - px), a.y + SKY + py + 1, 1, 1)
+    }),
+  )
 }
 
 /* ───────────────────────── 공통 조각 ───────────────────────── */
@@ -487,35 +505,46 @@ function fmtDuration(h: number) {
 
 /* ───────────────────────── 땅 화면 ───────────────────────── */
 
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
+
 function GroundView({
-  hours,
-  facing,
-  burst,
+  world,
+  paused,
   guide,
-  knob,
-  setKnob,
-  onFacing,
-  onDig,
+  setGuide,
   onBury,
   onTime,
   onReset,
 }: {
-  hours: number
-  facing: 1 | -1
-  burst: number
+  world: World
+  paused: boolean
   guide: string
-  knob: { x: number; y: number }
-  setKnob: (k: { x: number; y: number }) => void
-  onFacing: (f: 1 | -1) => void
-  onDig: () => void
+  setGuide: (g: string) => void
   onBury: () => void
   onTime: (h: number) => void
   onReset: () => void
 }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [scale, setScale] = useState(3)
+  const labelRefs = useRef<(HTMLSpanElement | null)[]>([])
+  const input = useRef<Input>({ ...NO_INPUT })
+  const [knob, setKnob] = useState({ x: 0, y: 0 })
+  const [scale, setScale] = useState(2)
   const [toolsOpen, setToolsOpen] = useState(false)
+
+  const move = (x: number, y: number) => {
+    input.current.x = x
+    input.current.y = y
+    setKnob({ x, y })
+  }
+  const setDig = (on: boolean) => {
+    input.current.dig = on
+  }
 
   useEffect(() => {
     const el = boxRef.current
@@ -528,13 +557,125 @@ function GroundView({
     return () => ro.disconnect()
   }, [])
 
+  // 화면을 그리면서 1/60초씩 규칙을 진행한다. 창이 떠 있으면 멈춘다
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d')
-    if (ctx) drawGround(ctx, hours, facing)
-  }, [hours, facing])
+    if (!ctx) return
+    const { soil, actors } = world
+    const img = paintGround(soil)
 
-  const me = CHARS[1]
-  const particleX = me.x + (facing === 1 ? 11 : 0)
+    const draw = () => {
+      ctx.putImageData(img, 0, 0)
+      actors.forEach((a, i) => {
+        if (i !== ME) drawActor(ctx, a, CHARS[i].outfit)
+      })
+      drawActor(ctx, actors[ME], CHARS[ME].outfit)
+      for (const p of world.particles) {
+        ctx.fillStyle = p.color
+        ctx.fillRect(Math.round(p.x), Math.round(p.y) + SKY, 1, 1)
+      }
+      actors.forEach((a, i) => {
+        const el = labelRefs.current[i]
+        if (!el) return
+        el.style.left = `${((a.x + BODY_W / 2) / GW) * 100}%`
+        el.style.top = `${((a.y + SKY) / GH) * 100}%`
+      })
+    }
+
+    const tick = () => {
+      actors.forEach((a, i) => {
+        const { removed, blocked } = step(soil, a, i === ME ? input.current : NO_INPUT)
+        for (const cell of removed) {
+          const x = cell % W
+          const y = Math.floor(cell / W)
+          paintCavity(img, x, y)
+          if (Math.random() < 0.5) {
+            const [r, g, b] = soilColor(x, y)
+            world.particles.push({
+              x,
+              y,
+              vx: (Math.random() - 0.5) * 0.9,
+              vy: -0.4 - Math.random() * 0.7,
+              life: 30 + Math.random() * 15,
+              color: `rgb(${r} ${g} ${b})`,
+            })
+          }
+        }
+        if (removed.length) setGuide(GUIDE_INIT)
+        else if (blocked) setGuide(blocked === 'edge' ? GUIDE_EDGE : GUIDE_EMPTY)
+      })
+      for (const p of world.particles) {
+        p.x += p.vx
+        p.y += p.vy
+        p.vy += 0.06
+        p.life--
+      }
+      world.particles = world.particles.filter((p) => p.life > 0)
+    }
+
+    draw()
+    if (paused) return
+    let last = performance.now()
+    let owed = 0
+    let frame = requestAnimationFrame(function loop(now) {
+      owed += Math.min(100, Math.max(0, now - last))
+      last = now
+      while (owed >= 1000 / TICKS_PER_SEC) {
+        tick()
+        owed -= 1000 / TICKS_PER_SEC
+      }
+      draw()
+      frame = requestAnimationFrame(loop)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [world, paused, setGuide])
+
+  // 방향키는 이동하기, 스페이스바는 파내기와 같다
+  useEffect(() => {
+    if (paused) return
+    const held = new Set<string>()
+    const apply = () => {
+      let x = 0
+      let y = 0
+      for (const k of held) {
+        x += ARROWS[k][0]
+        y += ARROWS[k][1]
+      }
+      const len = Math.hypot(x, y) || 1
+      move(x / len, y / len)
+    }
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault()
+        setDig(true)
+      } else if (ARROWS[e.key]) {
+        e.preventDefault()
+        if (held.has(e.key)) return
+        held.add(e.key)
+        apply()
+      }
+    }
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault()
+        setDig(false)
+      } else if (held.delete(e.key)) apply()
+    }
+    const release = () => {
+      held.clear()
+      move(0, 0)
+      setDig(false)
+    }
+    window.addEventListener('keydown', onDown)
+    window.addEventListener('keyup', onUp)
+    window.addEventListener('blur', release)
+    return () => {
+      release()
+      window.removeEventListener('keydown', onDown)
+      window.removeEventListener('keyup', onUp)
+      window.removeEventListener('blur', release)
+    }
+  }, [paused])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -546,45 +687,23 @@ function GroundView({
               width={GW}
               height={GH}
               role="img"
-              aria-label="도트 알갱이로 된 땅의 단면. 풀 위에 삽을 든 사람 셋이 서 있고, 파낸 굴과 메워지는 굴이 보인다."
+              aria-label="도트 알갱이로 된 땅의 단면. 삽을 든 사람 셋이 있고, 파낸 굴과 메워지는 굴이 보인다."
               className="block rounded-md"
               style={{ width: '100%', height: '100%', imageRendering: 'pixelated' }}
             />
-            {CHARS.map((c) => (
+            {CHARS.map((c, i) => (
               <span
                 key={c.x}
+                ref={(el) => {
+                  labelRefs.current[i] = el
+                }}
                 className={`pointer-events-none absolute -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-sm px-1 font-pixel text-[11px] leading-4 ${
-                  c.me ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground'
+                  c.me ? 'z-10 bg-primary text-primary-foreground' : 'bg-card text-muted-foreground'
                 }`}
-                style={{ left: `${((c.x + 6) / GW) * 100}%`, top: `${((GROUND_TOP - 12) / GH) * 100}%` }}
               >
                 {c.me ? '나' : '예시'}
               </span>
             ))}
-            {burst > 0 &&
-              Array.from({ length: 7 }).map((_, i) => {
-                const r = rng(burst * 13 + i)
-                const dx = (facing * (r() * 4 + 1) * scale).toFixed(1)
-                const dy = (-(r() * 6 + 3) * scale).toFixed(1)
-                return (
-                  <span
-                    key={`${burst}-${i}`}
-                    aria-hidden="true"
-                    className="burygo-particle pointer-events-none absolute"
-                    style={
-                      {
-                        left: `${(particleX / GW) * 100}%`,
-                        top: `${((GROUND_TOP + 1) / GH) * 100}%`,
-                        width: scale,
-                        height: scale,
-                        background: i % 2 ? '#c49a6c' : '#8a5a3a',
-                        '--dx': `${dx}px`,
-                        '--dy': `${dy}px`,
-                      } as React.CSSProperties
-                    }
-                  />
-                )
-              })}
           </div>
         </div>
 
@@ -631,7 +750,7 @@ function GroundView({
       </p>
 
       <div className="flex items-center justify-between px-6 pb-3">
-        <MovePad knob={knob} setKnob={setKnob} onFacing={onFacing} />
+        <MovePad knob={knob} onMove={move} />
         <button
           type="button"
           onClick={onBury}
@@ -641,9 +760,15 @@ function GroundView({
         </button>
         <button
           type="button"
-          onClick={onDig}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            setDig(true)
+          }}
+          onPointerUp={() => setDig(false)}
+          onPointerCancel={() => setDig(false)}
+          onContextMenu={(e) => e.preventDefault()}
           aria-keyshortcuts="Space"
-          className="flex size-24 items-center justify-center rounded-full bg-primary font-pixel text-base text-primary-foreground shadow-[0_4px_0_0_#9c7424] active:translate-y-1 active:shadow-none"
+          className="flex size-24 touch-none select-none items-center justify-center rounded-full bg-primary font-pixel text-base text-primary-foreground shadow-[0_4px_0_0_#9c7424] active:translate-y-1 active:shadow-none"
         >
           파내기
         </button>
@@ -652,15 +777,7 @@ function GroundView({
   )
 }
 
-function MovePad({
-  knob,
-  setKnob,
-  onFacing,
-}: {
-  knob: { x: number; y: number }
-  setKnob: (k: { x: number; y: number }) => void
-  onFacing: (f: 1 | -1) => void
-}) {
+function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMove: (x: number, y: number) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
   const R = 22
@@ -668,19 +785,18 @@ function MovePad({
   const update = (e: React.PointerEvent) => {
     const rect = ref.current?.getBoundingClientRect()
     if (!rect) return
-    let dx = e.clientX - (rect.left + rect.width / 2)
-    let dy = e.clientY - (rect.top + rect.height / 2)
-    const len = Math.hypot(dx, dy)
-    if (len > R) {
-      dx = (dx / len) * R
-      dy = (dy / len) * R
-    }
-    setKnob({ x: dx, y: dy })
-    if (Math.abs(dx) > 4) onFacing(dx > 0 ? 1 : -1)
+    const dx = (e.clientX - (rect.left + rect.width / 2)) / R
+    const dy = (e.clientY - (rect.top + rect.height / 2)) / R
+    const len = Math.max(1, Math.hypot(dx, dy))
+    onMove(dx / len, dy / len)
+  }
+  const release = () => {
+    dragging.current = false
+    onMove(0, 0)
   }
 
   return (
-    <div className="flex flex-col items-center gap-1">
+    <div className="flex select-none flex-col items-center gap-1">
       <div
         ref={ref}
         role="group"
@@ -692,19 +808,13 @@ function MovePad({
           update(e)
         }}
         onPointerMove={(e) => dragging.current && update(e)}
-        onPointerUp={() => {
-          dragging.current = false
-          setKnob({ x: 0, y: 0 })
-        }}
-        onPointerCancel={() => {
-          dragging.current = false
-          setKnob({ x: 0, y: 0 })
-        }}
+        onPointerUp={release}
+        onPointerCancel={release}
       >
         <span
           aria-hidden="true"
           className="size-9 rounded-full border border-border bg-card"
-          style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
+          style={{ transform: `translate(${knob.x * R}px, ${knob.y * R}px)` }}
         />
       </div>
       <span className="text-xs text-muted-foreground">이동하기</span>
@@ -1388,11 +1498,7 @@ export default function Page() {
   const [bury, setBury] = useState<{ question?: string } | null>(null)
   const [result, setResult] = useState<{ type: 'post'; id: string } | { type: 'stone'; q: string } | null>(null)
   const [notiOpen, setNotiOpen] = useState(false)
-  const [digIdx, setDigIdx] = useState(0)
-  const [digging, setDigging] = useState(false)
-  const [facing, setFacing] = useState<1 | -1>(1)
-  const [knob, setKnob] = useState({ x: 0, y: 0 })
-  const [burst, setBurst] = useState(0)
+  const [world, setWorld] = useState(createWorld)
   const [confirm, setConfirm] = useState<{ message: string; label: string; onConfirm: () => void } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -1400,75 +1506,17 @@ export default function Page() {
   const unread = notis.filter((n) => !n.read).length
   const anyModal = !!bury || !!result || notiOpen || !!confirm
 
-  const dig = () => {
-    if (digging || result) return
-    if (remaining <= 0) {
-      setGuide(GUIDE_DONE)
-      return
-    }
-    setDigging(true)
-    setBurst((b) => b + 1)
-    setGuide(GUIDE_SHINE)
-    setTimeout(() => {
-      const pool = SAMPLE_POSTS.filter((p) => !hidden.includes(p.id))
-      const wantPost = digIdx % 2 === 0 && pool.length > 0
-      if (wantPost) {
-        const sample = pool[Math.floor(digIdx / 2) % pool.length]
-        setDug((d) => {
-          const current = d.find((p) => p.id === sample.id) ?? sample
-          return [current, ...d.filter((p) => p.id !== sample.id)]
-        })
-        setResult({ type: 'post', id: sample.id })
-      } else {
-        setResult({ type: 'stone', q: QUESTIONS[Math.floor(digIdx / 2) % QUESTIONS.length] })
-      }
-      setDigIdx((i) => i + 1)
-      setRemaining((r) => r - 1)
-      setDigging(false)
-    }, 800)
-  }
-
   const closeResult = () => {
     setResult(null)
     setGuide(remaining > 0 ? `오늘 ${remaining}개 더 캘 수 있어요. 위로 밀면 벽을 짚고 올라가요` : GUIDE_DONE)
   }
-
-  const digRef = useRef(dig)
-  useEffect(() => {
-    digRef.current = dig
-  })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (tab !== 'ground' || anyModal) return
-      const target = e.target as HTMLElement
-      if (target.closest('input, textarea')) return
-      if (e.code === 'Space') {
-        e.preventDefault()
-        digRef.current()
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        const f = e.key === 'ArrowRight' ? 1 : -1
-        setFacing(f)
-        setKnob({ x: f * 22, y: 0 })
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        setKnob({ x: 0, y: e.key === 'ArrowUp' ? -22 : 22 })
-      }
-    }
-    const onUp = (e: KeyboardEvent) => {
-      if (e.key.startsWith('Arrow')) setKnob({ x: 0, y: 0 })
-    }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('keyup', onUp)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('keyup', onUp)
-    }
-  }, [tab, anyModal])
 
   const advance = (h: number) => {
     const nh = hours + h
     if (Math.floor(nh / 24) > Math.floor(hours / 24)) {
       setRemaining(3)
       setGuide(GUIDE_INIT)
+      moveToSurface(world.soil, world.actors[ME])
     }
     const fresh: Noti[] = []
     const next = mine.map((p): MyPost => {
@@ -1501,8 +1549,7 @@ export default function Page() {
         setHidden([])
         setMine([])
         setNotis([])
-        setDigIdx(0)
-        setFacing(1)
+        setWorld(createWorld())
         setExpanded(null)
         setConfirm(null)
       },
@@ -1546,14 +1593,10 @@ export default function Page() {
         <main className="flex min-h-0 flex-1 flex-col">
           {tab === 'ground' && (
             <GroundView
-              hours={hours}
-              facing={facing}
-              burst={burst}
+              world={world}
+              paused={anyModal}
               guide={guide}
-              knob={knob}
-              setKnob={setKnob}
-              onFacing={setFacing}
-              onDig={dig}
+              setGuide={setGuide}
               onBury={() => setBury({})}
               onTime={advance}
               onReset={reset}
