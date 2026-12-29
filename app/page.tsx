@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, X } from 'lucide-react'
 import {
   BODY_W,
@@ -16,35 +16,26 @@ import {
   type Input,
   type Soil,
 } from '@/lib/game/engine'
+import {
+  DAY,
+  HOUR,
+  clearGame,
+  currentTime,
+  loadGame,
+  recordDig,
+  refreshDigLog,
+  saveGame,
+  startOfDay,
+  type Hole,
+  type Mineral,
+  type Noti,
+  type Palette,
+  type Post,
+  type SaveData,
+} from '@/lib/storage'
 
 /* ───────────────────────── 기본 데이터 ───────────────────────── */
 
-type Palette = [string, string, string, string, string]
-type Mineral = { name: string; desc?: string; palette: Palette; seed: number }
-type Reply = { id: string; text: string; example: boolean }
-type DugPost = {
-  id: string
-  mineral: Mineral
-  text: string
-  author: string
-  level: number
-  buriedLabel: string
-  replies: Reply[]
-  example: boolean
-  mine: boolean
-}
-type MyStatus = 'hardening' | 'hardened' | 'dug' | 'replied'
-type MyPost = {
-  id: string
-  mineral: Mineral
-  text: string
-  author: string
-  level: number
-  buriedAt: number
-  status: MyStatus
-  replies: Reply[]
-}
-type Noti = { id: string; postId: string; kind: 'dug' | 'reply'; read: boolean; example: boolean }
 type Tab = 'ground' | 'dug' | 'mine'
 
 const PALETTES: Record<string, Palette> = {
@@ -62,72 +53,53 @@ const STONE: Palette = ['#1e1c22', '#4a4652', '#77727f', '#a39fac', '#d8d4df']
 const HARDEN_LABEL = ['1시간', '6시간', '1일', '3일', '7일', '14일', '30일', '90일', '180일', '365일']
 const HARDEN_HOURS = [1, 6, 24, 72, 168, 336, 720, 2160, 4320, 8760]
 
-const SAMPLE_POSTS: DugPost[] = [
+type Sample = { id: string; mineral: Mineral; text: string; level: number; daysAgo: number; reply?: string }
+const SAMPLES: Sample[] = [
   {
     id: 's1',
-    mineral: { name: '메아리 수정', palette: PALETTES.crystal, seed: 11 },
+    mineral: { name: '메아리 수정', desc: '', palette: PALETTES.crystal, seed: 11 },
     text: '수업 중에 교수님을 엄마라고 불렀다. 앞줄이 다 돌아봤다.',
-    author: '익명',
     level: 4,
-    buriedLabel: '2달 전에 묻음',
-    replies: [{ id: 'r1', text: '나도 지난주에 그랬어. 난 아빠라고 했어.', example: true }],
-    example: true,
-    mine: false,
+    daysAgo: 60,
+    reply: '나도 지난주에 그랬어. 난 아빠라고 했어.',
   },
   {
     id: 's2',
-    mineral: { name: '헛손질 호박석', palette: PALETTES.amber, seed: 23 },
+    mineral: { name: '헛손질 호박석', desc: '', palette: PALETTES.amber, seed: 23 },
     text: '모르는 사람이 손을 흔들길래 반갑게 인사했다. 내 뒷사람한테 한 거였다.',
-    author: '익명',
     level: 2,
-    buriedLabel: '5일 전에 묻음',
-    replies: [{ id: 'r2', text: '그 사람도 집에 가서 네 생각 했을걸.', example: true }],
-    example: true,
-    mine: false,
+    daysAgo: 5,
+    reply: '그 사람도 집에 가서 네 생각 했을걸.',
   },
   {
     id: 's3',
-    mineral: { name: '식은땀 흑요석', palette: PALETTES.obsidian, seed: 37 },
+    mineral: { name: '식은땀 흑요석', desc: '', palette: PALETTES.obsidian, seed: 37 },
     text: '친구 흉을 보는 메시지를 그 친구한테 보냈다.',
-    author: '익명',
     level: 9,
-    buriedLabel: '8달 전에 묻음',
-    replies: [],
-    example: true,
-    mine: false,
+    daysAgo: 240,
   },
   {
     id: 's4',
-    mineral: { name: '스텝 자수정', palette: PALETTES.amethyst, seed: 41 },
+    mineral: { name: '스텝 자수정', desc: '', palette: PALETTES.amethyst, seed: 41 },
     text: '엘리베이터에 혼자인 줄 알고 춤을 췄다. 문이 열려 있었다.',
-    author: '익명',
     level: 3,
-    buriedLabel: '5달 전에 묻음',
-    replies: [{ id: 'r4', text: '본 사람은 하루 종일 기분 좋았을 거야.', example: true }],
-    example: true,
-    mine: false,
+    daysAgo: 150,
+    reply: '본 사람은 하루 종일 기분 좋았을 거야.',
   },
   {
     id: 's5',
-    mineral: { name: '유턴 청금석', palette: PALETTES.lapis, seed: 53 },
+    mineral: { name: '유턴 청금석', desc: '', palette: PALETTES.lapis, seed: 53 },
     text: '알바 첫날 큰 소리로 퇴근 인사를 하고 창고로 들어갔다. 나올 수가 없었다.',
-    author: '익명',
     level: 5,
-    buriedLabel: '6달 전에 묻음',
-    replies: [],
-    example: true,
-    mine: false,
+    daysAgo: 180,
   },
   {
     id: 's6',
-    mineral: { name: '미지근 옥', palette: PALETTES.jade, seed: 67 },
+    mineral: { name: '미지근 옥', desc: '', palette: PALETTES.jade, seed: 67 },
     text: '카페에서 따뜻한 아이스 아메리카노를 시켰다. 직원분이 한참 생각했다.',
-    author: '익명',
     level: 1,
-    buriedLabel: '어제 묻음',
-    replies: [{ id: 'r6', text: '그래서 뭐가 나왔는지가 제일 궁금해.', example: true }],
-    example: true,
-    mine: false,
+    daysAgo: 1,
+    reply: '그래서 뭐가 나왔는지가 제일 궁금해.',
   },
 ]
 
@@ -314,8 +286,8 @@ const CHARS: { x: number; outfit: Outfit; facing: 1 | -1; me: boolean }[] = [
 const ME = CHARS.findIndex((c) => c.me)
 
 /* 처음부터 있는 굴. 캐릭터 몸(8×12)보다 넓어서 들어갈 수 있다 */
-type Hole = { x: number; y: number; w: number; h: number; kind: 'open' | 'filled' }
-const HOLES: Hole[] = [
+type StartHole = { x: number; y: number; w: number; h: number; kind: 'open' | 'filled' }
+const HOLES: StartHole[] = [
   { x: 34, y: 0, w: 10, h: 26, kind: 'open' },
   { x: 34, y: 26, w: 10, h: 24, kind: 'filled' },
   { x: 96, y: 0, w: 10, h: 40, kind: 'open' },
@@ -331,14 +303,45 @@ const SOIL_DARK = hex('#2f1e17')
 const CAVITY = hex('#100b0a')
 
 type Particle = { x: number; y: number; vx: number; vy: number; life: number; color: string }
-type World = { soil: Soil; actors: Actor[]; particles: Particle[] }
+/** unsaved는 마지막으로 저장한 뒤에 굴을 더 팠다는 뜻이다 */
+type World = { soil: Soil; actors: Actor[]; particles: Particle[]; holes: Hole[]; unsaved: boolean }
 
-function createWorld(): World {
+/** 저장된 굴을 파낸 땅을 만들고, 모두 땅 위에 세운다 */
+function createWorld(holes: Hole[]): World {
   const soil = createSoil()
-  for (const h of HOLES)
-    if (h.kind === 'open')
-      for (let y = h.y; y < h.y + h.h; y++) soil.fill(0, y * W + h.x, y * W + h.x + h.w)
-  return { soil, actors: CHARS.map((c) => createActor(c.x, c.facing)), particles: [] }
+  for (const h of holes) for (const cell of h.cells) soil[cell] = 0
+  const actors = CHARS.map((c) => createActor(c.x, c.facing))
+  for (const a of actors) moveToSurface(soil, a)
+  return { soil, actors, particles: [], holes, unsaved: false }
+}
+
+/** 처음 들어온 사람의 땅 */
+function createSave(): SaveData {
+  const now = Date.now()
+  const posts = SAMPLES.map((p, i): Post => {
+    const buriedAt = now - p.daysAgo * DAY
+    const dugAt = now - (i + 1) * HOUR
+    return {
+      id: p.id,
+      text: p.text,
+      author: '익명',
+      level: p.level,
+      mineral: p.mineral,
+      buriedAt,
+      hardenAt: buriedAt + HARDEN_HOURS[p.level - 1] * HOUR,
+      x: 0,
+      dugAt,
+      replies: p.reply ? [{ id: `${p.id}-r`, text: p.reply, at: dugAt, from: 'example' }] : [],
+      example: true,
+      mine: false,
+    }
+  })
+  const holes = HOLES.filter((h) => h.kind === 'open').map((h): Hole => {
+    const cells: number[] = []
+    for (let y = h.y; y < h.y + h.h; y++) for (let x = h.x; x < h.x + h.w; x++) cells.push(y * W + x)
+    return { cells, dugAt: now - 2 * DAY }
+  })
+  return { posts, holes, digLog: { day: startOfDay(now), count: 0, shovels: 0 }, notis: [], hiddenIds: [], skippedMs: 0 }
 }
 
 function skyColor(x: number, y: number): RGB {
@@ -503,6 +506,16 @@ function fmtDuration(h: number) {
   return `${Math.ceil(h / 24)}일`
 }
 
+function buriedLabel(ms: number) {
+  const days = Math.floor(ms / DAY)
+  if (ms < HOUR) return '방금 묻음'
+  if (days < 1) return `${Math.floor(ms / HOUR)}시간 전에 묻음`
+  if (days === 1) return '어제 묻음'
+  if (days < 30) return `${days}일 전에 묻음`
+  if (days < 365) return `${Math.floor(days / 30)}달 전에 묻음`
+  return `${Math.floor(days / 365)}년 전에 묻음`
+}
+
 /* ───────────────────────── 땅 화면 ───────────────────────── */
 
 const ARROWS: Record<string, [number, number]> = {
@@ -514,6 +527,7 @@ const ARROWS: Record<string, [number, number]> = {
 
 function GroundView({
   world,
+  skippedMs,
   paused,
   guide,
   setGuide,
@@ -522,6 +536,7 @@ function GroundView({
   onReset,
 }: {
   world: World
+  skippedMs: number
   paused: boolean
   guide: string
   setGuide: (g: string) => void
@@ -585,6 +600,10 @@ function GroundView({
     const tick = () => {
       actors.forEach((a, i) => {
         const { removed, blocked } = step(soil, a, i === ME ? input.current : NO_INPUT)
+        if (removed.length) {
+          recordDig(world.holes, removed, currentTime(skippedMs))
+          world.unsaved = true
+        }
         for (const cell of removed) {
           const x = cell % W
           const y = Math.floor(cell / W)
@@ -628,7 +647,7 @@ function GroundView({
       frame = requestAnimationFrame(loop)
     })
     return () => cancelAnimationFrame(frame)
-  }, [world, paused, setGuide])
+  }, [world, skippedMs, paused, setGuide])
 
   // 방향키는 이동하기, 스페이스바는 파내기와 같다
   useEffect(() => {
@@ -1127,10 +1146,12 @@ function BuryScene({ mineral, onDone }: { mineral: Mineral; onDone: () => void }
 
 function PostResult({
   post,
+  now,
   onReply,
   onClose,
 }: {
-  post: DugPost
+  post: Post
+  now: number
   onReply: (text: string) => void
   onClose: () => void
 }) {
@@ -1148,14 +1169,14 @@ function PostResult({
         </div>
         <p className="text-pretty rounded-xl bg-background p-4 text-base leading-relaxed text-foreground">{post.text}</p>
         <p className="text-sm text-muted-foreground">
-          {post.author} · {post.level}단계 · {post.buriedLabel}
+          {post.author} · {post.level}단계 · {buriedLabel(now - post.buriedAt)}
         </p>
         {post.replies.length > 0 && (
           <ul className="flex flex-col gap-2">
             {post.replies.map((r) => (
               <li key={r.id} className="flex items-start gap-2 rounded-lg bg-secondary px-3 py-2 text-sm leading-relaxed">
                 <span className="flex-1">{r.text}</span>
-                {r.example && <ExampleBadge />}
+                {r.from === 'example' && <ExampleBadge />}
               </li>
             ))}
           </ul>
@@ -1228,10 +1249,12 @@ function StoneResult({ question, onAsk, onClose }: { question: string; onAsk: ()
 
 function DugView({
   posts,
+  now,
   onReply,
   onReport,
 }: {
-  posts: DugPost[]
+  posts: Post[]
+  now: number
   onReply: (id: string, text: string) => void
   onReport: (id: string) => void
 }) {
@@ -1269,7 +1292,7 @@ function DugView({
       ) : (
         <ul className="flex flex-col gap-3">
           {shown.map((p) => (
-            <DugCard key={p.id} post={p} onReply={(t) => onReply(p.id, t)} onReport={() => onReport(p.id)} />
+            <DugCard key={p.id} post={p} now={now} onReply={(t) => onReply(p.id, t)} onReport={() => onReport(p.id)} />
           ))}
         </ul>
       )}
@@ -1277,7 +1300,17 @@ function DugView({
   )
 }
 
-function DugCard({ post, onReply, onReport }: { post: DugPost; onReply: (t: string) => void; onReport: () => void }) {
+function DugCard({
+  post,
+  now,
+  onReply,
+  onReport,
+}: {
+  post: Post
+  now: number
+  onReply: (t: string) => void
+  onReport: () => void
+}) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   return (
@@ -1290,7 +1323,7 @@ function DugCard({ post, onReply, onReport }: { post: DugPost; onReply: (t: stri
             {post.example && <ExampleBadge />}
           </div>
           <span className="text-xs text-muted-foreground">
-            {post.level}단계 · {post.buriedLabel}
+            {post.level}단계 · {buriedLabel(now - post.buriedAt)}
           </span>
         </div>
       </div>
@@ -1305,7 +1338,7 @@ function DugCard({ post, onReply, onReport }: { post: DugPost; onReply: (t: stri
                 ↳
               </span>
               <span className="flex-1">{r.text}</span>
-              {r.example && <ExampleBadge />}
+              {r.from === 'example' && <ExampleBadge />}
             </p>
           ))
         )}
@@ -1355,24 +1388,24 @@ function DugCard({ post, onReply, onReport }: { post: DugPost; onReply: (t: stri
 
 /* ───────────────────────── 내가 묻은 글 화면 ───────────────────────── */
 
+const hasExampleReply = (p: Post) => p.replies.some((r) => r.from === 'example')
+
 function MineView({
   posts,
-  hours,
+  now,
   expanded,
   setExpanded,
   onBury,
 }: {
-  posts: MyPost[]
-  hours: number
+  posts: Post[]
+  now: number
   expanded: string | null
   setExpanded: (id: string | null) => void
   onBury: () => void
 }) {
-  const statusLabel = (p: MyPost) => {
-    if (p.status === 'hardening') return `굳는 중, ${fmtDuration(HARDEN_HOURS[p.level - 1] - (hours - p.buriedAt))} 남음`
-    if (p.status === 'hardened') return '다 굳음'
-    if (p.status === 'dug') return '캐짐'
-    return '답장 옴'
+  const statusLabel = (p: Post) => {
+    if (p.dugAt !== null) return hasExampleReply(p) ? '답장 옴' : '캐짐'
+    return now < p.hardenAt ? `굳는 중, ${fmtDuration((p.hardenAt - now) / HOUR)} 남음` : '다 굳음'
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
@@ -1387,7 +1420,7 @@ function MineView({
       ) : (
         <ul className="flex flex-col gap-3">
           {posts.map((p) => {
-            const openable = p.status === 'dug' || p.status === 'replied'
+            const openable = p.dugAt !== null
             const isOpen = openable && expanded === p.id
             return (
               <li key={p.id}>
@@ -1426,7 +1459,7 @@ function MineView({
                               ↳
                             </span>
                             <span className="flex-1">{r.text}</span>
-                            {r.example && <ExampleBadge />}
+                            {r.from === 'example' && <ExampleBadge />}
                           </p>
                         ))
                       )}
@@ -1483,26 +1516,39 @@ function NotiModal({ notis, onPick, onClose }: { notis: Noti[]; onPick: (n: Noti
 
 /* ───────────────────────── 페이지 ───────────────────────── */
 
+const DAILY_DIGS = 3
 let uid = 0
 const newId = (p: string) => `${p}-${Date.now()}-${uid++}`
 
 export default function Page() {
+  const [saved, setSaved] = useState<SaveData | null>(null)
+  // 저장된 내용은 브라우저에만 있어서, 화면이 뜬 뒤에 읽는다
+  useEffect(() => setSaved(loadGame() ?? createSave()), [])
+  return saved ? <Game saved={saved} /> : <div className="min-h-dvh bg-background" />
+}
+
+function Game({ saved }: { saved: SaveData }) {
   const [tab, setTab] = useState<Tab>('ground')
-  const [hours, setHours] = useState(0)
-  const [remaining, setRemaining] = useState(3)
+  const [skippedMs, setSkippedMs] = useState(saved.skippedMs)
+  const [now, setNow] = useState(() => currentTime(saved.skippedMs))
+  const [digLog, setDigLog] = useState(() => refreshDigLog(saved.digLog, now))
   const [guide, setGuide] = useState(GUIDE_INIT)
-  const [dug, setDug] = useState<DugPost[]>(SAMPLE_POSTS)
-  const [hidden, setHidden] = useState<string[]>([])
-  const [mine, setMine] = useState<MyPost[]>([])
-  const [notis, setNotis] = useState<Noti[]>([])
+  const [posts, setPosts] = useState(saved.posts)
+  const [hiddenIds, setHiddenIds] = useState(saved.hiddenIds)
+  const [notis, setNotis] = useState(saved.notis)
   const [bury, setBury] = useState<{ question?: string } | null>(null)
   const [result, setResult] = useState<{ type: 'post'; id: string } | { type: 'stone'; q: string } | null>(null)
   const [notiOpen, setNotiOpen] = useState(false)
-  const [world, setWorld] = useState(createWorld)
+  const [world, setWorld] = useState(() => createWorld(saved.holes))
   const [confirm, setConfirm] = useState<{ message: string; label: string; onConfirm: () => void } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
 
+  const remaining = Math.max(0, DAILY_DIGS - digLog.count)
+  const mine = posts.filter((p) => p.mine)
+  const dug = posts
+    .filter((p) => p.dugAt !== null && !hiddenIds.includes(p.id))
+    .sort((a, b) => (b.dugAt ?? 0) - (a.dugAt ?? 0))
   const unread = notis.filter((n) => !n.read).length
   const anyModal = !!bury || !!result || notiOpen || !!confirm
 
@@ -1511,30 +1557,68 @@ export default function Page() {
     setGuide(remaining > 0 ? `오늘 ${remaining}개 더 캘 수 있어요. 위로 밀면 벽을 짚고 올라가요` : GUIDE_DONE)
   }
 
-  const advance = (h: number) => {
-    const nh = hours + h
-    if (Math.floor(nh / 24) > Math.floor(hours / 24)) {
-      setRemaining(3)
+  // 굴 말고 다른 것이 바뀌면 바로 저장한다
+  const save = useCallback(() => {
+    saveGame({ posts, holes: world.holes, digLog, notis, hiddenIds, skippedMs })
+    world.unsaved = false
+  }, [posts, world, digLog, notis, hiddenIds, skippedMs])
+  useEffect(save, [save])
+
+  // 굴은 파는 동안 1초에 한 번, 그리고 화면을 떠날 때 저장한다
+  useEffect(() => {
+    const saveHoles = () => {
+      if (world.unsaved) save()
+    }
+    const timer = setInterval(saveHoles, 1000)
+    window.addEventListener('pagehide', saveHoles)
+    document.addEventListener('visibilitychange', saveHoles)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('pagehide', saveHoles)
+      document.removeEventListener('visibilitychange', saveHoles)
+    }
+  }, [save, world])
+
+  // 시각을 바꾸고, 날이 바뀌었으면 개수를 채우고 땅 위로 옮긴다
+  const moveClock = useCallback(
+    (at: number) => {
+      setNow(at)
+      const log = refreshDigLog(digLog, at)
+      if (log === digLog) return
+      setDigLog(log)
       setGuide(GUIDE_INIT)
       moveToSurface(world.soil, world.actors[ME])
-    }
+    },
+    [digLog, world],
+  )
+  useEffect(() => {
+    const timer = setInterval(() => moveClock(currentTime(skippedMs)), 10_000)
+    return () => clearInterval(timer)
+  }, [moveClock, skippedMs])
+
+  const advance = (h: number) => {
+    const before = currentTime(skippedMs)
+    const at = before + h * HOUR
     const fresh: Noti[] = []
-    const next = mine.map((p): MyPost => {
-      if (p.status === 'hardened') {
-        fresh.push({ id: newId('n'), postId: p.id, kind: 'dug', read: false, example: true })
-        return { ...p, status: 'dug' }
-      }
-      if (p.status === 'dug') {
-        fresh.push({ id: newId('n'), postId: p.id, kind: 'reply', read: false, example: true })
+    const notify = (postId: string, kind: Noti['kind']) =>
+      fresh.push({ id: newId('n'), postId, kind, at, read: false, example: true })
+    setPosts(
+      posts.map((p): Post => {
+        if (!p.mine) return p
+        if (p.dugAt === null) {
+          if (p.hardenAt > before) return p
+          notify(p.id, 'dug')
+          return { ...p, dugAt: at }
+        }
+        if (hasExampleReply(p)) return p
+        notify(p.id, 'reply')
         const text = EXAMPLE_REPLIES[p.replies.length % EXAMPLE_REPLIES.length]
-        return { ...p, status: 'replied', replies: [...p.replies, { id: newId('r'), text, example: true }] }
-      }
-      if (p.status === 'hardening' && nh - p.buriedAt >= HARDEN_HOURS[p.level - 1]) return { ...p, status: 'hardened' }
-      return p
-    })
-    setMine(next)
+        return { ...p, replies: [...p.replies, { id: newId('r'), text, at, from: 'example' }] }
+      }),
+    )
     if (fresh.length) setNotis((n) => [...fresh.reverse(), ...n])
-    setHours(nh)
+    setSkippedMs(skippedMs + h * HOUR)
+    moveClock(at)
   }
 
   const reset = () =>
@@ -1542,14 +1626,16 @@ export default function Page() {
       message: '정말 지울까요? 묻은 글과 캐진 글이 모두 지워지고 새 땅으로 바뀌어요.',
       label: '지우기',
       onConfirm: () => {
-        setHours(0)
-        setRemaining(3)
+        clearGame()
+        const first = createSave()
+        setSkippedMs(first.skippedMs)
+        setNow(currentTime(first.skippedMs))
+        setDigLog(first.digLog)
         setGuide(GUIDE_INIT)
-        setDug(SAMPLE_POSTS)
-        setHidden([])
-        setMine([])
-        setNotis([])
-        setWorld(createWorld())
+        setPosts(first.posts)
+        setHiddenIds(first.hiddenIds)
+        setNotis(first.notis)
+        setWorld(createWorld(first.holes))
         setExpanded(null)
         setConfirm(null)
       },
@@ -1561,7 +1647,13 @@ export default function Page() {
   }
 
   const addDugReply = (id: string, text: string) =>
-    setDug((d) => d.map((p) => (p.id === id ? { ...p, replies: [...p.replies, { id: newId('r'), text, example: false }] } : p)))
+    setPosts((all) =>
+      all.map((p) =>
+        p.id === id
+          ? { ...p, replies: [...p.replies, { id: newId('r'), text, at: currentTime(skippedMs), from: 'me' }] }
+          : p,
+      ),
+    )
 
   const resultPost = result?.type === 'post' ? dug.find((p) => p.id === result.id) : undefined
 
@@ -1594,6 +1686,7 @@ export default function Page() {
           {tab === 'ground' && (
             <GroundView
               world={world}
+              skippedMs={skippedMs}
               paused={anyModal}
               guide={guide}
               setGuide={setGuide}
@@ -1605,14 +1698,14 @@ export default function Page() {
           {tab === 'dug' && (
             <DugView
               posts={dug}
+              now={now}
               onReply={addDugReply}
               onReport={(id) =>
                 setConfirm({
                   message: '정말 신고할까요?',
                   label: '신고',
                   onConfirm: () => {
-                    setDug((d) => d.filter((p) => p.id !== id))
-                    setHidden((h) => [...h, id])
+                    setHiddenIds((h) => [...h, id])
                     setConfirm(null)
                     showToast('체험판에서는 내 화면에서만 숨겨져요')
                   },
@@ -1621,7 +1714,7 @@ export default function Page() {
             />
           )}
           {tab === 'mine' && (
-            <MineView posts={mine} hours={hours} expanded={expanded} setExpanded={setExpanded} onBury={() => setBury({})} />
+            <MineView posts={mine} now={now} expanded={expanded} setExpanded={setExpanded} onBury={() => setBury({})} />
           )}
         </main>
 
@@ -1652,16 +1745,26 @@ export default function Page() {
               setBury(null)
             }}
             onBury={(p) => {
-              setMine((m) => [
-                { id: newId('m'), ...p, buriedAt: hours, status: 'hardening', replies: [] },
-                ...m,
-              ])
+              const at = currentTime(skippedMs)
+              const post: Post = {
+                id: newId('m'),
+                ...p,
+                buriedAt: at,
+                hardenAt: at + HARDEN_HOURS[p.level - 1] * HOUR,
+                x: Math.floor(Math.random() * W), // 겹치지 않는 자리 고르기는 페이즈 2에서 넣는다
+                dugAt: null,
+                replies: [],
+                example: false,
+                mine: true,
+              }
+              setPosts((all) => [post, ...all])
+              setNow(at)
               setTab('ground')
             }}
           />
         )}
 
-        {resultPost && <PostResult post={resultPost} onReply={(t) => addDugReply(resultPost.id, t)} onClose={closeResult} />}
+        {resultPost && <PostResult post={resultPost} now={now} onReply={(t) => addDugReply(resultPost.id, t)} onClose={closeResult} />}
         {result?.type === 'stone' && (
           <StoneResult
             question={result.q}
