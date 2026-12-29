@@ -54,7 +54,7 @@ import {
 
 type Tab = 'ground' | 'dug' | 'mine'
 
-const STONE: Palette = ['#1e1c22', '#4a4652', '#77727f', '#a39fac', '#d8d4df']
+const STONE: Palette = ['#4a4652', '#948f9d', '#aaa5b3', '#bfbac8', '#e2dee9']
 
 const HARDEN_LABEL = ['1시간', '6시간', '1일', '3일', '7일', '14일', '30일', '90일', '180일', '365일']
 
