@@ -7,6 +7,9 @@ const API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions'
 const API_REVISION = '2026-05-20'
 // 화면(8초)보다 먼저 끝내서 Gemini 요청이 혼자 남지 않게 한다.
 const TIMEOUT_MS = 7000
+// Gemini가 붐비면 잠깐 5xx를 준다. 위의 시간 안에서만 다시 부른다.
+const MAX_TRIES = 3
+const RETRY_MS = 300
 const MAX_TEXT = 500
 const MASK = '○○'
 
@@ -167,7 +170,7 @@ export async function POST(request: Request) {
   const timeout = new AbortController()
   const timer = setTimeout(() => timeout.abort(), TIMEOUT_MS)
   try {
-    const res = await fetch(API_URL, {
+    const call = () => fetch(API_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -187,6 +190,11 @@ export async function POST(request: Request) {
       cache: 'no-store',
       signal: AbortSignal.any([request.signal, timeout.signal]),
     })
+    let res = await call()
+    for (let tries = 1; res.status >= 500 && tries < MAX_TRIES; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+      res = await call()
+    }
     if (res.status === 429) return reply({ error: 'rate_limited' }, 429)
     if (!res.ok) return reply({ error: 'gemini_failed' }, 502)
 
