@@ -106,19 +106,16 @@ function moveSideways(soil: Soil, a: Actor, dx: Sign, grounded: boolean) {
   const nx = a.x + dx
   if (fits(soil, nx, a.y)) {
     a.x = nx
-    if (grounded)
-      for (let s = STEP; s >= 1; s--) {
-        // 낮은 내리막이면 떨어지지 않고 발을 붙인 채 내려간다
-        let clear = !fits(soil, nx, a.y + s + 1)
-        for (let k = 1; clear && k <= s; k++) clear = fits(soil, nx, a.y + k)
-        if (clear) {
-          a.y += s
-          break
-        }
-      }
+    if (!grounded) return
+    // 낮은 내리막이면 발을 붙인 채 내려간다. 더 깊으면 바로 한 알 내려앉아 떨어지기 시작한다.
+    // 그러지 않으면 떨어지기 전에 좁은 굴을 건너가 버린다
+    let drop = 0
+    while (drop <= STEP && fits(soil, nx, a.y + drop + 1)) drop++
+    a.y += drop > STEP ? 1 : drop
     return
   }
-  if (a.vy < 0) return
+  // 공중에서 턱을 오르면 떨어지지 않고 굴을 건너가 버린다
+  if (!grounded && !a.climbing) return
   for (let s = 1; s <= STEP; s++) {
     if (!fits(soil, a.x, a.y - s)) return
     if (fits(soil, nx, a.y - s)) {
