@@ -69,7 +69,7 @@ export function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMo
       onPointerCancel={release}
     >
       <svg viewBox="0 0 32 32" shapeRendering="crispEdges" className="absolute inset-0 size-full" aria-hidden="true">
-        <circle cx={16} cy={16} r={14} fill="#15131a" opacity={0.5} />
+        <circle cx={16} cy={16} r={14} fill="var(--background)" opacity={0.6} />
         {RING.map(({ x, y, edge }) => {
           // 미는 쪽의 고리가 밝아진다
           const a = Math.atan2(y - 15.5, x - 15.5)
@@ -81,14 +81,14 @@ export function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMo
               y={y}
               width={1}
               height={1}
-              fill={lit ? '#f2c14e' : edge ? '#4a3325' : '#a8764c'}
+              fill={lit ? 'var(--primary)' : edge ? '#4a3325' : '#a8764c'}
             />
           )
         })}
         {ARROWS.map((deg) => {
           const lit = active && Math.cos((deg * Math.PI) / 180 - angle) > 0.5
           return (
-            <g key={deg} transform={`rotate(${deg} 16 16)`} fill={lit ? '#f2c14e' : '#efe7da'} opacity={lit ? 1 : 0.45}>
+            <g key={deg} transform={`rotate(${deg} 16 16)`} fill={lit ? 'var(--primary)' : 'var(--foreground)'} opacity={lit ? 1 : 0.45}>
               <rect x={27} y={14} width={1} height={4} />
               <rect x={28} y={15} width={1} height={2} />
             </g>

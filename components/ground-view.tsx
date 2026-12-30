@@ -10,8 +10,8 @@ import { LAND_LEFT, LAND_RIGHT, NO_INPUT, R, TICKS_PER_SEC, createMole, inSoil, 
 import { createNpc, npcInput, type Npc } from '@/lib/game/npc'
 import { exposure, spotsOf, type IsOpen, type Spot } from '@/lib/game/treasure'
 import { drawMineral } from '@/lib/mineral/shape'
-import { moleAt } from '@/lib/mole-sprite'
-import { CAVITY, SKY_LOW, SKY_TOP, SOIL_DARK, SOIL_LIGHT, SOIL_MID, hex, mix, type RGB } from '@/lib/pixel'
+import { moleWithEdge } from '@/lib/mole-sprite'
+import { CAVITY, GRASS_COLORS, SKY_LOW, SKY_TOP, SOIL_DARK, SOIL_LIGHT, SOIL_MID, hex, mix, type RGB } from '@/lib/pixel'
 import { START_X } from '@/lib/start'
 import type { Mineral, Post, SaveData } from '@/lib/storage'
 
@@ -78,7 +78,7 @@ const tint = (c: number, f: number) => {
 }
 const cssOf = (c: number) => `rgb(${c & 255} ${(c >> 8) & 255} ${(c >> 16) & 255})`
 
-const GRASS = [pack(hex('#6aa84f')), pack(hex('#4f8a3c'))]
+const GRASS = GRASS_COLORS.map(pack)
 const HOLLOW = pack(CAVITY)
 const WALL = pack(hex('#1c181d')) // 땅의 양 끝 너머의 암벽
 const STAR = pack(hex('#e8e4ff'))
@@ -126,7 +126,7 @@ function spriteOf(angle: number, frame: number, mine: boolean) {
     const ctx = sprite.getContext('2d')!
     for (let dy = -SPRITE_HALF; dy <= SPRITE_HALF; dy++)
       for (let dx = -SPRITE_HALF; dx <= SPRITE_HALF; dx++) {
-        const c = moleAt(dx, dy, turn * (Math.PI / 8), frame, mine)
+        const c = moleWithEdge(dx, dy, turn * (Math.PI / 8), frame, mine)
         if (!c) continue
         ctx.fillStyle = c
         ctx.fillRect(dx + SPRITE_HALF, dy + SPRITE_HALF, 1, 1)
@@ -151,13 +151,14 @@ const TITLE = [
   ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.'],
   ['.....', '.....', '.###.', '#...#', '#...#', '#...#', '.###.'],
 ]
-const TITLE_GAP = 3
+const TITLE_GAP = 2
 const TITLE_TOP = -38
 const TITLE_COLOR = pack(hex('#f2c14e'))
 const titleCells = new Set<number>()
 {
   const width = TITLE.reduce((sum, g) => sum + g[0].length * 2 + TITLE_GAP, -TITLE_GAP)
-  let x = START_X - Math.round(width / 2)
+  // 폰에서 오른쪽 위 버튼에 가리지 않게 왼쪽으로 조금 옮긴다
+  let x = START_X - 4 - Math.round(width / 2)
   for (const glyph of TITLE) {
     glyph.forEach((row, dy) =>
       [...row].forEach((ch, dx) => {
@@ -819,8 +820,8 @@ export function GroundView({
           ref={(el) => {
             labelRefs.current[i] = el
           }}
-          className={`pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-sm px-1 font-pixel text-[11px] leading-4 ${
-            i === 0 ? 'z-10 bg-primary text-primary-foreground' : 'bg-card text-muted-foreground'
+          className={`pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-lg px-1.5 font-pixel text-[11px] leading-4 ${
+            i === 0 ? 'z-10 bg-primary text-primary-foreground' : 'bg-popover text-muted-foreground'
           }`}
         >
           {i === 0 ? '나' : '예시'}
@@ -833,7 +834,7 @@ export function GroundView({
         aria-label="여기에 묻기"
         title="여기에 묻기"
         onClick={onBury}
-        className={`absolute left-0 top-0 z-10 flex size-14 items-center justify-center rounded-2xl bg-primary shadow-[0_3px_0_0_#9c7424] transition-opacity duration-150 after:absolute after:-bottom-2.5 after:left-1/2 after:-translate-x-1/2 after:border-x-8 after:border-t-8 after:border-x-transparent after:border-t-[#9c7424] ${
+        className={`absolute left-0 top-0 z-10 flex size-14 items-center justify-center rounded-2xl bg-primary shadow-[0_3px_0_0_var(--primary-shade)] transition-opacity duration-150 after:absolute after:-bottom-2.5 after:left-1/2 after:-translate-x-1/2 after:border-x-8 after:border-t-8 after:border-x-transparent after:border-t-(--primary-shade) ${
           resting ? 'opacity-100' : 'invisible opacity-0'
         }`}
       >
@@ -843,7 +844,7 @@ export function GroundView({
 
       {bubble && (
         <>
-          <div ref={tailRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20 size-3 bg-card" />
+          <div ref={tailRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20 size-3 bg-popover" />
           <div ref={bubbleRef} className={`absolute left-0 top-0 z-20 select-text ${writing ? 'w-[min(360px,calc(100%-24px))]' : 'w-[min(360px,calc(100%-76px))]'}`}>
             {bubble}
           </div>
@@ -852,7 +853,7 @@ export function GroundView({
 
       {guide && !writing && (
         <p
-          className="pointer-events-none absolute inset-x-6 bottom-44 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 whitespace-pre-line text-center text-xs leading-relaxed text-foreground"
+          className="pointer-events-none absolute inset-x-6 bottom-44 z-10 mx-auto w-fit rounded-xl bg-popover/85 px-4 py-2 whitespace-pre-line text-center text-xs leading-relaxed text-foreground"
           aria-live="polite"
         >
           {guide}
@@ -864,7 +865,7 @@ export function GroundView({
       >
         <div className="relative flex items-end gap-2">
           {toolsOpen && (
-            <div className="absolute bottom-full left-0 mb-2 flex flex-col gap-1 rounded-md border border-border bg-card/95 p-1.5">
+            <div className="absolute bottom-full left-0 mb-2 flex flex-col gap-1 floating w-28 p-1.5">
               {(
                 [
                   ['+1시간', 1],
@@ -877,7 +878,7 @@ export function GroundView({
                   key={label}
                   type="button"
                   onClick={() => onTime(h)}
-                  className="rounded px-2 py-1 text-left text-xs text-foreground hover:bg-secondary"
+                  className="min-h-11 rounded-xl px-3 text-left text-sm text-foreground hover:bg-secondary"
                 >
                   {label}
                 </button>
@@ -885,7 +886,7 @@ export function GroundView({
               <button
                 type="button"
                 onClick={onReset}
-                className="rounded px-2 py-1 text-left text-xs text-destructive hover:bg-secondary"
+                className="min-h-11 rounded-xl px-3 text-left text-sm text-destructive hover:bg-secondary"
               >
                 처음 상태로
               </button>
@@ -897,7 +898,7 @@ export function GroundView({
             title="시연 도구: 시간 감기"
             aria-expanded={toolsOpen}
             onClick={() => setToolsOpen((v) => !v)}
-            className="flex size-9 items-center justify-center rounded-lg border border-border bg-card/70 text-muted-foreground"
+            className="flex size-11 items-center justify-center rounded-xl border border-border bg-popover/90 text-muted-foreground"
           >
             <Clock className="size-4" />
           </button>
@@ -910,7 +911,7 @@ export function GroundView({
             onClick={() => {
               world.cam.follow = true
             }}
-            className="h-11 rounded-xl border border-primary/50 bg-card/90 px-4 text-sm font-bold text-primary"
+            className="h-11 lantern rounded-xl px-4 text-sm font-bold"
           >
             나에게 돌아가기
           </button>

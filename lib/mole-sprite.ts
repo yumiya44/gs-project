@@ -16,14 +16,14 @@ const PAWS = [
   ['8,3', '9,3', '8,2', '9,4', '8,8', '9,8', '8,9', '9,7'],
 ].map((frame) => new Set(frame))
 const COLOR: Record<string, string> = {
-  b: '#7d6874',
-  h: '#9c8590',
-  d: '#5a4852',
-  l: '#b8a1ab',
+  b: '#a48d9e',
+  h: '#c9b5c2',
+  d: '#7d6678',
+  l: '#e6d3d6',
   e: '#120e11',
-  s: '#c98f92',
-  n: '#f08a94',
-  t: '#d58b90',
+  s: '#dd9c9c',
+  n: '#f58f99',
+  t: '#e39aa0',
 }
 /** 내 두더지의 안전모. 몸 그림 위에 겹친다 */
 const HELMET = [
@@ -33,7 +33,7 @@ const HELMET = [
   '........ooooooo..',
 ]
 const HELMET_COLOR: Record<string, string> = { y: '#f7c531', h: '#fff0a8', o: '#b87f16', w: '#ffffff' }
-const PAW = '#f3b0a6'
+const PAW = '#f7b9ae'
 const CX = 8
 const CY = 4
 
@@ -53,4 +53,11 @@ export function moleAt(dx: number, dy: number, angle: number, frame: number, min
   if (hat) return hat
   if (PAWS[frame % 2].has(`${x},${y}`)) return PAW
   return COLOR[BODY[y]?.[x]] ?? null
+}
+
+const EDGE = '#2b1b24'
+/** 몸 둘레에 어두운 테두리 한 줄을 두른 그림. 어느 깊이의 흙에서도 또렷하게 보인다 */
+export function moleWithEdge(dx: number, dy: number, angle: number, frame: number, mine = false): string | null {
+  const at = (x: number, y: number) => moleAt(x, y, angle, frame, mine)
+  return at(dx, dy) ?? (at(dx + 1, dy) || at(dx - 1, dy) || at(dx, dy + 1) || at(dx, dy - 1) ? EDGE : null)
 }

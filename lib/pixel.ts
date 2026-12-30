@@ -14,9 +14,10 @@ export function shade(c: RGB, f: number): RGB {
   return f >= 0 ? mix(c, [255, 255, 255], f) : mix(c, [0, 0, 0], -f)
 }
 
-export const SKY_TOP = hex('#141932')
-export const SKY_LOW = hex('#2a3058')
-export const SOIL_LIGHT = hex('#c49a6c')
-export const SOIL_MID = hex('#8a5a3a')
-export const SOIL_DARK = hex('#2f1e17')
-export const CAVITY = hex('#100b0a')
+export const SKY_TOP = hex('#12152b')
+export const SKY_LOW = hex('#4a3358')
+export const SOIL_LIGHT = hex('#c9935f')
+export const SOIL_MID = hex('#8a5236')
+export const SOIL_DARK = hex('#2c1a18')
+export const CAVITY = hex('#120b0a')
+export const GRASS_COLORS = [hex('#7fae4f'), hex('#557f38')]

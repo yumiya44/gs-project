@@ -39,7 +39,7 @@ function PrimaryButton({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`h-11 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${className}`}
+      className={`lantern h-11 shrink-0 rounded-xl px-4 text-sm font-bold disabled:cursor-not-allowed ${className}`}
     >
       {children}
     </button>
@@ -59,7 +59,7 @@ function GhostButton({
     <button
       type="button"
       onClick={onClick}
-      className={`h-11 rounded-xl border border-border bg-secondary px-4 text-sm font-medium text-foreground ${className}`}
+      className={`h-11 rounded-xl bg-secondary px-4 text-sm font-medium text-foreground ${className}`}
     >
       {children}
     </button>
@@ -84,7 +84,7 @@ function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-label={message}
-        className="relative flex w-full max-w-sm flex-col gap-4 rounded-2xl border border-border bg-card p-5"
+        className="floating relative flex w-full max-w-sm flex-col gap-4 p-5"
       >
         <p className="text-pretty text-base leading-relaxed">{message}</p>
         <div className="flex gap-2">
@@ -136,7 +136,7 @@ function ViewButton({
       title={active ? '닫기' : label}
       onClick={onClick}
       className={`relative flex size-11 items-center justify-center rounded-xl border ${
-        active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card/85 text-foreground'
+        active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-popover/90 text-foreground'
       }`}
     >
       {active ? <X className="size-5" /> : children}
@@ -149,10 +149,10 @@ function SidePanel({ title, action, children }: { title: string; action?: React.
   return (
     <section
       aria-label={title}
-      className="absolute right-16 top-3 z-30 flex max-h-[calc(100%-188px)] w-[min(360px,calc(100%-76px))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
+      className="floating absolute right-16 top-3 z-30 flex max-h-[calc(100%-188px)] w-[min(360px,calc(100%-76px))] animate-in flex-col overflow-hidden duration-200 fade-in-0 slide-in-from-right-2"
     >
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
-        <h2 className="font-pixel text-base text-foreground">{title}</h2>
+        <h2 className="font-pixel text-lg leading-6 text-foreground">{title}</h2>
         {action}
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-3">{children}</div>
@@ -162,7 +162,7 @@ function SidePanel({ title, action, children }: { title: string; action?: React.
 
 /* ───────────────────────── 캐진 글 화면 ───────────────────────── */
 
-const CARD_LIST = 'flex flex-col gap-3'
+const CARD_LIST = 'flex flex-col gap-2'
 
 function DugView({
   posts,
@@ -186,8 +186,8 @@ function DugView({
           aria-pressed={mineOnly}
           aria-label="내 글만 보기"
           onClick={() => setMineOnly((v) => !v)}
-          className={`h-8 rounded-full border px-4 font-pixel text-sm ${
-            mineOnly ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground'
+          className={`relative h-8 rounded-full px-4 text-sm font-bold after:absolute after:-inset-1.5 ${
+            mineOnly ? 'bg-primary text-primary-foreground' : 'bg-secondary text-foreground'
           }`}
         >
           my
@@ -223,12 +223,12 @@ function DugCard({
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   return (
-    <li className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+    <li className="flex flex-col gap-3 rounded-xl bg-card p-4">
       <div className="flex items-center gap-3">
         <PixelMineral mineral={post.mineral} size={44} />
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-2">
-            <h2 className="font-pixel text-sm text-primary">{post.mineral.name}</h2>
+            <h2 className="font-pixel text-sm text-foreground">{post.mineral.name}</h2>
             {post.example && <ExampleBadge />}
           </div>
           <span className="text-xs text-muted-foreground">
@@ -263,7 +263,7 @@ function DugCard({
             maxLength={200}
             onChange={(e) => setText(e.target.value)}
             placeholder="한마디 남겨 주세요"
-            className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground/60 focus:outline-2 focus:outline-ring"
+            className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground/60 focus:outline-2 focus:outline-ring"
           />
           <PrimaryButton
             disabled={!text.trim()}
@@ -272,7 +272,6 @@ function DugCard({
               setText('')
               setOpen(false)
             }}
-            className="h-10"
           >
             달기
           </PrimaryButton>
@@ -283,11 +282,11 @@ function DugCard({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="h-9 rounded-lg bg-secondary px-4 text-sm font-medium"
+          className="h-11 rounded-xl bg-secondary px-4 text-sm font-medium"
         >
           댓글
         </button>
-        <button type="button" onClick={onReport} className="h-9 rounded-lg px-3 text-sm text-muted-foreground">
+        <button type="button" onClick={onReport} className="h-11 rounded-xl px-3 text-sm text-muted-foreground">
           신고
         </button>
       </div>
@@ -336,19 +335,19 @@ function MineView({
                   disabled={!openable}
                   aria-expanded={openable ? isOpen : undefined}
                   onClick={() => setExpanded(isOpen ? null : p.id)}
-                  className="flex w-full flex-col gap-3 rounded-2xl border border-border bg-card p-4 text-left disabled:cursor-default"
+                  className="flex w-full flex-col gap-3 rounded-xl bg-card p-4 text-left disabled:cursor-default"
                 >
                   <div className="flex items-center gap-3">
                     <PixelMineral mineral={p.mineral} size={44} />
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <h2 className="font-pixel text-sm text-primary">{p.mineral.name}</h2>
+                      <h2 className="font-pixel text-sm text-foreground">{p.mineral.name}</h2>
                       <span className="text-xs text-muted-foreground">
-                        <LevelBars level={p.level} /> · 위치 나도 모름
+                        <LevelBars level={p.level} /> <span className="whitespace-nowrap">위치 나도 모름</span>
                       </span>
                     </div>
                     <span
-                      className={`shrink-0 rounded-md px-2 py-1 text-xs font-medium ${
-                        openable ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                      className={`shrink-0 rounded-lg bg-secondary px-2 py-1 text-xs ${
+                        openable ? 'font-bold text-foreground' : 'font-medium text-muted-foreground'
                       }`}
                     >
                       {statusLabel(p)}
@@ -396,11 +395,11 @@ function NotiList({ notis, onPick }: { notis: Noti[]; onPick: (n: Noti) => void 
               <button
                 type="button"
                 onClick={() => onPick(n)}
-                className={`flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left text-sm hover:bg-secondary ${
+                className={`flex w-full items-center gap-2 min-h-11 rounded-xl px-3 py-2 text-left text-sm hover:bg-secondary ${
                   n.read ? 'font-normal text-muted-foreground' : 'font-bold text-foreground'
                 }`}
               >
-                {!n.read && <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="안 읽음" />}
+                {!n.read && <span className="size-2 shrink-0 rounded-full bg-destructive" aria-label="안 읽음" />}
                 <span className="flex-1">{n.kind === 'dug' ? '누군가 내 글을 캤어요' : '내 글에 댓글이 달렸어요'}</span>
                 {n.example && <ExampleBadge />}
               </button>
@@ -675,7 +674,7 @@ function Game({ saved }: { saved: SaveData }) {
             >
               <Bell className="size-5" />
               {unread > 0 && (
-                <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground">
+                <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-4 text-primary-foreground">
                   {unread}
                 </span>
               )}
@@ -695,7 +694,7 @@ function Game({ saved }: { saved: SaveData }) {
         {toast && (
           <div
             role="status"
-            className="absolute bottom-48 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg bg-foreground px-4 py-2 text-sm text-background"
+            className="absolute bottom-48 left-1/2 z-50 -translate-x-1/2 animate-in whitespace-nowrap rounded-xl bg-foreground px-4 py-2 duration-200 fade-in-0 text-sm text-background"
           >
             {toast}
           </div>

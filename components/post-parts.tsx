@@ -18,7 +18,7 @@ export function PixelMineral({ mineral, size = 48 }: { mineral: Mineral; size?: 
 
 export function ExampleBadge({ label = '예시' }: { label?: string }) {
   return (
-    <span className="inline-flex items-center rounded-sm bg-secondary px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+    <span className="inline-flex items-center shrink-0 rounded-lg bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
       {label}
     </span>
   )
@@ -39,7 +39,7 @@ export function LevelBars({ level }: { level: number }) {
   return (
     <span role="img" aria-label={`창피한 정도 10칸 중 ${level}칸`} className="inline-flex gap-[2px] align-[-1px]">
       {Array.from({ length: 10 }, (_, i) => (
-        <span key={i} className={`h-2.5 w-[3px] ${i < level ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
+        <span key={i} className={`h-2.5 w-[3px] ${i < level ? '' : 'bg-muted-foreground/35'}`} style={i < level ? { background: `var(--level-${i + 1})` } : undefined} />
       ))}
     </span>
   )
