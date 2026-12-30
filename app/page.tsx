@@ -166,7 +166,7 @@ function DugView({
         <h1 className="sr-only">캐진 글</h1>
         {shown.length === 0 ? (
           <p className="py-16 text-center text-sm leading-relaxed text-muted-foreground">
-            {mineOnly ? '아직 댓글을 단 내 글이 없어요' : '아직 캐진 글이 없어요. 땅속 글에 댓글을 달면 여기에 모여요'}
+            {mineOnly ? '아직 캐진 내 글이 없어요' : '아직 캐진 글이 없어요. 땅속 글에 댓글을 달면 여기에 모여요'}
           </p>
         ) : (
           <ul className={CARD_LIST}>
@@ -326,7 +326,7 @@ function MineView({
                     <div className="flex min-w-0 flex-1 flex-col">
                       <h2 className="font-pixel text-sm text-primary">{p.mineral.name}</h2>
                       <span className="text-xs text-muted-foreground">
-                        <LevelBars level={p.level} />
+                        <LevelBars level={p.level} /> · 위치 나도 모름
                       </span>
                     </div>
                     <span
@@ -440,9 +440,9 @@ function Game({ saved }: { saved: SaveData }) {
 
   const { posts, notis, hiddenIds } = game
   const mine = posts.filter((p) => p.mine)
-  // 내가 댓글을 단 글만 모은다. 다른 사람이 댓글을 달았는지는 상관없다
+  // 누가 캤든 캐진 글은 모두 모은다. 남이 캔 내 글에도 여기서 댓글을 단다
   const dug = posts
-    .filter((p) => p.replies.some((r) => r.from === 'me') && !hiddenIds.includes(p.id))
+    .filter((p) => p.dugAt !== null && !hiddenIds.includes(p.id))
     .sort((a, b) => (b.dugAt ?? 0) - (a.dugAt ?? 0))
   const unread = notis.filter((n) => !n.read).length
   // 1초마다, 그리고 화면을 떠날 때 저장한다
