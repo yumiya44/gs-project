@@ -38,6 +38,7 @@ export function createWorld(): World {
 /* ───────────────────────── 그리기 ───────────────────────── */
 
 const CELLS_ACROSS = 96 // 화면 가로에 보이는 알갱이 수의 기준
+const SKY_PX = 205 // 땅 위에 있을 때 하늘의 높이(CSS 픽셀)
 const DIG_TICKS = 16 // 이만큼 파면 한 삽으로 친다
 const FADE_DEPTH = 110 // 이쯤에서 흙이 눈에 띄게 어두워진다
 
@@ -63,11 +64,19 @@ function rowColor(y: number) {
     return pack(t < 0.5 ? mix(SOIL_LIGHT, SOIL_MID, t * 2) : mix(SOIL_MID, SOIL_DARK, t * 2 - 1))
   })())
 }
+/** 칸마다 다시 섞으면 넓은 화면에서 느려서, 깊이마다 밝기 32단계를 미리 만들어 둔다 */
+const SHADES = 32
+const shades: Int32Array[] = []
 function soilColor(x: number, y: number) {
-  if (y < 2) return tint(GRASS[y], (hash(x, y, 3) - 0.5) * 0.15)
-  const n = hash(x, y, 5)
-  return tint(rowColor(y), n < 0.03 ? -0.28 : (n - 0.5) * 0.16)
+  const row = (shades[y] ??= Int32Array.from({ length: SHADES }, (_, i) => {
+    const n = (i + 0.5) / SHADES
+    return y < 2 ? tint(GRASS[y], (n - 0.5) * 0.15) : tint(rowColor(y), i === 0 ? -0.28 : (n - 0.5) * 0.16)
+  }))
+  return row[Math.floor(hash(x, y, 5) * SHADES)]
 }
+/** 높이마다의 하늘 색. up은 땅에서 올라간 칸 수 */
+const sky: number[] = []
+const skyColor = (up: number) => (sky[up] ??= pack(mix(SKY_LOW, SKY_TOP, Math.min(1, up / 60))))
 /** 한 번 풀렸다가 메워진 흙. 알갱이가 굵고 조금 밝다 */
 function looseColor(x: number, y: number, fresh: number) {
   const n = hash(x, y, 8)
@@ -111,7 +120,7 @@ function paint(px: Uint32Array, w: number, h: number, left: number, top: number,
       else if (y >= -6 && ground.heaps.size > 0 && -y <= heapAt(ground, x)) px[i] = looseColor(x, 3 - y, 1)
       else if (y === -1 && hash(x, 0, 2) < 0.3) px[i] = GRASS[0]
       else if (y < -8 && hash(x, y, 1) < 0.008) px[i] = STAR
-      else px[i] = pack(mix(SKY_LOW, SKY_TOP, Math.min(1, -y / 60)))
+      else px[i] = skyColor(-y)
     }
   }
 
@@ -267,8 +276,8 @@ export function GroundView({
       return { posts, now }
     }
 
-    // 땅 위에서는 하늘이 4분의 1쯤만 보이게 하고, 깊이 들어가면 한가운데에 둔다
-    const goal = () => ({ x: me.x, y: Math.max(me.y, h * 0.24) })
+    // 땅 위에서는 위쪽 버튼과 안내 문구에 가리지 않을 만큼만 하늘을 보이고, 깊이 들어가면 한가운데에 둔다
+    const goal = () => ({ x: me.x, y: Math.max(me.y, Math.min(h * 0.24, h / 2 - SKY_PX / scale)) })
     const follow = (k: number) => {
       const g = goal()
       cam.x += (g.x - cam.x) * k
@@ -424,7 +433,7 @@ export function GroundView({
   }, [paused, move])
 
   return (
-    <div ref={boxRef} className="relative min-h-0 flex-1 select-none overflow-hidden">
+    <div ref={boxRef} className="relative size-full select-none overflow-hidden">
       <canvas
         ref={canvasRef}
         width={Math.round((view?.width ?? 1) * (view?.dpr ?? 1))}
@@ -468,7 +477,7 @@ export function GroundView({
       ))}
 
       <p
-        className="pointer-events-none absolute inset-x-6 top-2 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 text-center text-xs leading-relaxed text-foreground text-pretty"
+        className="pointer-events-none absolute inset-x-6 top-16 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 text-center text-xs leading-relaxed text-foreground text-pretty"
         aria-live="polite"
       >
         {guide}

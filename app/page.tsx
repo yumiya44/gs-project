@@ -119,7 +119,7 @@ function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="relative flex max-h-[92%] w-full flex-col overflow-y-auto rounded-t-2xl border border-border bg-card p-5 sm:w-[92%] sm:rounded-2xl"
+        className="relative flex max-h-[92%] w-full flex-col overflow-y-auto rounded-t-2xl border border-border bg-card p-5 sm:w-[92%] sm:max-w-[430px] sm:rounded-2xl"
       >
         {children}
       </div>
@@ -188,7 +188,7 @@ function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-label={message}
-        className="relative flex w-full flex-col gap-4 rounded-2xl border border-border bg-card p-5"
+        className="relative flex w-full max-w-sm flex-col gap-4 rounded-2xl border border-border bg-card p-5"
       >
         <p className="text-pretty text-base leading-relaxed">{message}</p>
         <div className="flex gap-2">
@@ -640,7 +640,58 @@ function StoneResult({ question, onAsk, onClose }: { question: string; onAsk: ()
   )
 }
 
+/* ───────────────────────── 위쪽 버튼 ───────────────────────── */
+
+const ORE_ICON = ['....oooo....', '..oohhmmoo..', '.ohhhmmmmdo.', 'ohhwhmmmmddo', 'ohwhhmmmdddo', 'ohhhmmmmdddo', '.ommmmmdddo.', '.odmmmddddo.', '..odddddoo..', '...ooooo....']
+const MOUND_ICON = ['.....ww.....', '....wppw....', '....wppw....', '.....ww.....', '.....ll.....', '...llllll...', '..lllmmlll..', '.llmmlllmml.', 'lmmlllmmlllm', 'gggggggggggg']
+const ICON_COLOR: Record<string, string> = {
+  o: '#1d3a4a', h: '#c3ecf4', w: '#ffffff', m: '#7cc4d8', d: '#3f7f9a',
+}
+const MOUND_COLOR: Record<string, string> = {
+  w: '#f7cf6e', p: '#f2c14e', l: '#c49a6c', m: '#8a5a3a', g: '#6aa84f',
+}
+
+function PixelIcon({ rows, colors }: { rows: string[]; colors: Record<string, string> }) {
+  return (
+    <svg width={26} height={22} viewBox="0 0 12 10" shapeRendering="crispEdges" aria-hidden="true">
+      {rows.flatMap((row, y) =>
+        [...row].map((ch, x) => colors[ch] && <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={colors[ch]} />),
+      )}
+    </svg>
+  )
+}
+
+/** 누르면 그 화면으로 가고, 켜져 있을 때 다시 누르면 땅으로 돌아온다 */
+function ViewButton({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string
+  active: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={active ? '땅으로 돌아가기' : label}
+      title={active ? '땅으로 돌아가기' : label}
+      onClick={onClick}
+      className={`flex size-11 items-center justify-center rounded-xl border ${
+        active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card/85 text-foreground'
+      }`}
+    >
+      {active ? <X className="size-5" /> : children}
+    </button>
+  )
+}
+
 /* ───────────────────────── 캐진 글 화면 ───────────────────────── */
+
+/** 화면이 넓으면 카드를 여러 줄로 놓는다 */
+const CARD_GRID = 'grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'
 
 function DugView({
   posts,
@@ -653,45 +704,36 @@ function DugView({
   onReply: (id: string, text: string) => void
   onReport: (id: string) => void
 }) {
-  const [filter, setFilter] = useState<'all' | 'mine' | 'others'>('all')
-  const shown = posts.filter((p) => (filter === 'all' ? true : filter === 'mine' ? p.mine : !p.mine))
+  const [mineOnly, setMineOnly] = useState(false)
+  const shown = mineOnly ? posts.filter((p) => p.mine) : posts
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
-      <h1 className="py-4 font-pixel text-xl text-foreground">캐진 글</h1>
-      <div role="radiogroup" aria-label="보기" className="mb-4 flex gap-1 rounded-xl bg-card p-1">
-        {(
-          [
-            ['all', '전체'],
-            ['mine', '내 글만'],
-            ['others', '내 글 빼고'],
-          ] as const
-        ).map(([v, label]) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={filter === v}
-            onClick={() => setFilter(v)}
-            className={`h-9 flex-1 rounded-lg text-sm ${
-              filter === v ? 'bg-secondary font-bold text-foreground' : 'text-muted-foreground'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+    <>
+      <div className="size-full overflow-y-auto px-4 pb-24 pt-16">
+        <h1 className="sr-only">캐진 글</h1>
+        {shown.length === 0 ? (
+          <p className="py-16 text-center text-sm leading-relaxed text-muted-foreground">
+            {mineOnly ? '아직 캐진 내 글이 없어요' : '아직 캐진 글이 없어요. 땅을 파 보세요'}
+          </p>
+        ) : (
+          <ul className={CARD_GRID}>
+            {shown.map((p) => (
+              <DugCard key={p.id} post={p} now={now} onReply={(t) => onReply(p.id, t)} onReport={() => onReport(p.id)} />
+            ))}
+          </ul>
+        )}
       </div>
-      {shown.length === 0 ? (
-        <p className="py-16 text-center text-sm leading-relaxed text-muted-foreground">
-          아직 캐진 글이 없어요. 땅을 파 보세요
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {shown.map((p) => (
-            <DugCard key={p.id} post={p} now={now} onReply={(t) => onReply(p.id, t)} onReport={() => onReport(p.id)} />
-          ))}
-        </ul>
-      )}
-    </div>
+      <button
+        type="button"
+        aria-pressed={mineOnly}
+        aria-label="내 글만 보기"
+        onClick={() => setMineOnly((v) => !v)}
+        className={`absolute bottom-5 right-5 h-12 rounded-full border px-5 font-pixel text-base shadow-lg ${
+          mineOnly ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground'
+        }`}
+      >
+        my
+      </button>
+    </>
   )
 }
 
@@ -802,8 +844,8 @@ function MineView({
     return { hardened: '다 굳음', dug: '캐짐', replied: '답장 옴' }[status.kind]
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
-      <h1 className="py-4 font-pixel text-xl text-foreground">내가 묻은 글</h1>
+    <div className="size-full overflow-y-auto px-4 pb-6 pt-16">
+      <h1 className="pb-4 font-pixel text-xl text-foreground">내가 묻은 글</h1>
       {posts.length === 0 ? (
         <div className="flex flex-col items-center gap-4 py-16">
           <p className="text-sm text-muted-foreground">아직 묻은 글이 없어요</p>
@@ -812,7 +854,7 @@ function MineView({
           </PrimaryButton>
         </div>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className={CARD_GRID}>
           {posts.map((p) => {
             const openable = p.dugAt !== null
             const isOpen = openable && expanded === p.id
@@ -1058,20 +1100,29 @@ function Game({ saved }: { saved: SaveData }) {
   const resultPost = result?.type === 'post' ? dug.find((p) => p.id === result.id) : undefined
 
   return (
-    <div className="flex min-h-dvh justify-center bg-background">
-      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden border-border bg-background sm:border-x">
-        <header className="flex h-14 shrink-0 items-center justify-between px-4">
-          <span className="font-pixel text-xl tracking-wide text-primary">BuryGo</span>
-          <div className="flex items-center gap-3">
+    <div className="relative h-dvh w-full overflow-hidden bg-background">
+        <header
+          className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between px-3 *:pointer-events-auto ${
+            tab === 'ground' ? '' : 'bg-background'
+          }`}
+        >
+          <span className="px-1 font-pixel text-xl tracking-wide text-primary">BuryGo</span>
+          <div className="flex items-center gap-2">
+            <ViewButton label="내가 묻은 글" active={tab === 'mine'} onClick={() => setTab(tab === 'mine' ? 'ground' : 'mine')}>
+              <PixelIcon rows={MOUND_ICON} colors={MOUND_COLOR} />
+            </ViewButton>
+            <ViewButton label="캐진 글" active={tab === 'dug'} onClick={() => setTab(tab === 'dug' ? 'ground' : 'dug')}>
+              <PixelIcon rows={ORE_ICON} colors={ICON_COLOR} />
+            </ViewButton>
             <button
               type="button"
               onClick={() => setNotiOpen(true)}
               aria-label={unread ? `알림, 안 읽은 알림 ${unread}개` : '알림'}
-              className="relative flex size-10 items-center justify-center rounded-lg text-foreground hover:bg-card"
+              className="relative flex size-11 items-center justify-center rounded-xl border border-border bg-card/85 text-foreground"
             >
               <Bell className="size-5" />
               {unread > 0 && (
-                <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground">
+                <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground">
                   {unread}
                 </span>
               )}
@@ -1079,7 +1130,7 @@ function Game({ saved }: { saved: SaveData }) {
           </div>
         </header>
 
-        <main className="flex min-h-0 flex-1 flex-col">
+        <main className="absolute inset-0">
           {tab === 'ground' && (
             <GroundView
               world={world}
@@ -1115,26 +1166,6 @@ function Game({ saved }: { saved: SaveData }) {
             <MineView posts={mine} now={now} expanded={expanded} setExpanded={setExpanded} onBury={() => setBury({})} />
           )}
         </main>
-
-        <nav aria-label="메뉴" className="grid h-14 shrink-0 grid-cols-3 border-t border-border bg-card">
-          {(
-            [
-              ['ground', '땅'],
-              ['dug', '캐진 글'],
-              ['mine', '내가 묻은 글'],
-            ] as const
-          ).map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              aria-current={tab === v ? 'page' : undefined}
-              onClick={() => setTab(v)}
-              className={`text-sm ${tab === v ? 'font-bold text-primary' : 'text-muted-foreground'}`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
 
         {bury && (
           <BuryModal
@@ -1208,7 +1239,6 @@ function Game({ saved }: { saved: SaveData }) {
             {toast}
           </div>
         )}
-      </div>
     </div>
   )
 }

@@ -5,11 +5,11 @@
 ## 진행 중
 
 - [ ] 두더지로 바꾸고, 이동하면 파지게 하고, 끝없는 땅으로 바꾸기 (`feat/move-to-dig`). 직접 확인이 남음
+- [ ] 전체 화면 땅, 위쪽 버튼, 「my」 버튼, 하단 바 없애기 (`feat/fullscreen-map`). 직접 확인이 남음
 - [ ] 배포된 링크(https://gs-project-three.vercel.app)를 실제 휴대폰에서 확인하고 제출 (`MVP_PLAN.md` 10장)
 
 ## 다음에 할 것
 
-- [ ] 위쪽 버튼 2개(내가 묻은 글, 캐진 글), 「my」 버튼, 하단 바 없애기 (`feat/fullscreen-map`)
 - [ ] UI/UX가 정해지면 `PRD.md`, `SCREEN_DESIGN.md`, `MVP_PLAN.md` 10장을 새 조작에 맞추기
 - [ ] Gemini 키 새로 만들기: `.env.local`과 Vercel을 둘 다 바꾸고 다시 배포한 뒤 예전 키 지우기
 - [ ] 예시 글에서 마음에 안 드는 글 고르기 (`lib/content/posts.ts`)
