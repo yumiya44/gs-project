@@ -15,7 +15,8 @@ import { HOUR, clearGame, currentTime, loadGame, saveGame, type Noti, type Post,
 
 /* ───────────────────────── 기본 데이터 ───────────────────────── */
 
-type Tab = 'ground' | 'dug' | 'mine'
+/** 오른쪽 버튼으로 여는 것. 땅은 늘 뒤에 있다 */
+type Panel = 'mine' | 'dug' | 'noti'
 
 /** 파기 시작하면 사라진다 */
 const GUIDE_INIT = '광물이 보이는 쪽으로 파 보세요\n땅속에서 멈추면 그 자리에 묻을 수 있어요'
@@ -115,7 +116,7 @@ const MOUND_COLOR: Record<string, string> = {
   w: '#f7cf6e', p: '#f2c14e', l: '#c49a6c', m: '#8a5a3a', g: '#6aa84f',
 }
 
-/** 누르면 그 화면으로 가고, 켜져 있을 때 다시 누르면 땅으로 돌아온다 */
+/** 누르면 왼쪽에 열리고, 켜져 있을 때 다시 누르면 닫힌다 */
 function ViewButton({
   label,
   active,
@@ -130,10 +131,11 @@ function ViewButton({
   return (
     <button
       type="button"
-      aria-label={active ? '땅으로 돌아가기' : label}
-      title={active ? '땅으로 돌아가기' : label}
+      aria-label={active ? '닫기' : label}
+      aria-expanded={active}
+      title={active ? '닫기' : label}
       onClick={onClick}
-      className={`flex size-11 items-center justify-center rounded-xl border ${
+      className={`relative flex size-11 items-center justify-center rounded-xl border ${
         active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card/85 text-foreground'
       }`}
     >
@@ -142,10 +144,25 @@ function ViewButton({
   )
 }
 
+/** 버튼 줄 바로 왼쪽에 뜨는 판. 셋 다 같은 자리, 같은 너비다. 아래의 이동하기 패드는 가리지 않는다 */
+function SidePanel({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section
+      aria-label={title}
+      className="absolute right-16 top-3 z-30 flex max-h-[calc(100%-188px)] w-[min(360px,calc(100%-76px))] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-xl"
+    >
+      <div className="flex h-12 shrink-0 items-center justify-between px-4">
+        <h2 className="font-pixel text-base text-foreground">{title}</h2>
+        {action}
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-3">{children}</div>
+    </section>
+  )
+}
+
 /* ───────────────────────── 캐진 글 화면 ───────────────────────── */
 
-/** 넓은 화면에서도 커뮤니티 글 목록처럼 가운데 한 줄로 놓는다 */
-const CARD_LIST = 'mx-auto flex w-full max-w-[600px] flex-col gap-3'
+const CARD_LIST = 'flex flex-col gap-3'
 
 function DugView({
   posts,
@@ -161,33 +178,34 @@ function DugView({
   const [mineOnly, setMineOnly] = useState(false)
   const shown = mineOnly ? posts.filter((p) => p.mine) : posts
   return (
-    <>
-      <div className="size-full overflow-y-auto px-4 pb-24 pt-16">
-        <h1 className="sr-only">캐진 글</h1>
-        {shown.length === 0 ? (
-          <p className="py-16 text-center text-sm leading-relaxed text-muted-foreground">
-            {mineOnly ? '아직 캐진 내 글이 없어요' : '아직 캐진 글이 없어요. 땅속 글에 댓글을 달면 여기에 모여요'}
-          </p>
-        ) : (
-          <ul className={CARD_LIST}>
-            {shown.map((p) => (
-              <DugCard key={p.id} post={p} now={now} onReply={(t) => onReply(p.id, t)} onReport={() => onReport(p.id)} />
-            ))}
-          </ul>
-        )}
-      </div>
-      <button
-        type="button"
-        aria-pressed={mineOnly}
-        aria-label="내 글만 보기"
-        onClick={() => setMineOnly((v) => !v)}
-        className={`absolute bottom-5 right-5 h-12 rounded-full border px-5 font-pixel text-base shadow-lg ${
-          mineOnly ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground'
-        }`}
-      >
-        my
-      </button>
-    </>
+    <SidePanel
+      title="캐진 글"
+      action={
+        <button
+          type="button"
+          aria-pressed={mineOnly}
+          aria-label="내 글만 보기"
+          onClick={() => setMineOnly((v) => !v)}
+          className={`h-8 rounded-full border px-4 font-pixel text-sm ${
+            mineOnly ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground'
+          }`}
+        >
+          my
+        </button>
+      }
+    >
+      {shown.length === 0 ? (
+        <p className="py-10 text-center text-sm leading-relaxed text-muted-foreground">
+          {mineOnly ? '아직 캐진 내 글이 없어요' : '아직 캐진 글이 없어요. 땅속 글에 댓글을 달면 여기에 모여요'}
+        </p>
+      ) : (
+        <ul className={CARD_LIST}>
+          {shown.map((p) => (
+            <DugCard key={p.id} post={p} now={now} onReply={(t) => onReply(p.id, t)} onReport={() => onReport(p.id)} />
+          ))}
+        </ul>
+      )}
+    </SidePanel>
   )
 }
 
@@ -298,10 +316,9 @@ function MineView({
     return { hardened: '다 굳음', dug: '캐짐', replied: '댓글 옴' }[status.kind]
   }
   return (
-    <div className="size-full overflow-y-auto px-4 pb-6 pt-16">
-      <h1 className="mx-auto max-w-[600px] pb-4 font-pixel text-xl text-foreground">내가 묻은 글</h1>
+    <SidePanel title="내가 묻은 글">
       {posts.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 py-16">
+        <div className="flex flex-col items-center gap-4 py-10">
           <p className="text-sm text-muted-foreground">아직 묻은 글이 없어요</p>
           <PrimaryButton onClick={onBury} className="px-8">
             묻기
@@ -361,45 +378,37 @@ function MineView({
           })}
         </ul>
       )}
-    </div>
+    </SidePanel>
   )
 }
 
 /* ───────────────────────── 알림 목록 ───────────────────────── */
 
-function NotiList({ notis, onPick, onClose }: { notis: Noti[]; onPick: (n: Noti) => void; onClose: () => void }) {
+function NotiList({ notis, onPick }: { notis: Noti[]; onPick: (n: Noti) => void }) {
   return (
-    <div className="absolute inset-0 z-40">
-      <div className="absolute inset-0" onClick={onClose} aria-hidden="true" />
-      <div
-        role="group"
-        aria-label="알림"
-        className="absolute right-3 top-14 w-[86%] max-w-80 rounded-2xl border border-border bg-card p-2 shadow-xl"
-      >
-        <h2 className="px-3 py-2 font-pixel text-sm text-foreground">알림</h2>
-        {notis.length === 0 ? (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">아직 알림이 없어요</p>
-        ) : (
-          <ul className="flex max-h-80 flex-col overflow-y-auto">
-            {notis.map((n) => (
-              <li key={n.id}>
-                <button
-                  type="button"
-                  onClick={() => onPick(n)}
-                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left text-sm hover:bg-secondary ${
-                    n.read ? 'font-normal text-muted-foreground' : 'font-bold text-foreground'
-                  }`}
-                >
-                  {!n.read && <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="안 읽음" />}
-                  <span className="flex-1">{n.kind === 'dug' ? '누군가 내 글을 캤어요' : '내 글에 댓글이 달렸어요'}</span>
-                  {n.example && <ExampleBadge />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+    <SidePanel title="알림">
+      {notis.length === 0 ? (
+        <p className="py-10 text-center text-sm text-muted-foreground">아직 알림이 없어요</p>
+      ) : (
+        <ul className="flex flex-col">
+          {notis.map((n) => (
+            <li key={n.id}>
+              <button
+                type="button"
+                onClick={() => onPick(n)}
+                className={`flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left text-sm hover:bg-secondary ${
+                  n.read ? 'font-normal text-muted-foreground' : 'font-bold text-foreground'
+                }`}
+              >
+                {!n.read && <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="안 읽음" />}
+                <span className="flex-1">{n.kind === 'dug' ? '누군가 내 글을 캤어요' : '내 글에 댓글이 달렸어요'}</span>
+                {n.example && <ExampleBadge />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SidePanel>
   )
 }
 
@@ -416,7 +425,7 @@ export default function Page() {
 }
 
 function Game({ saved }: { saved: SaveData }) {
-  const [tab, setTab] = useState<Tab>('ground')
+  const [panel, setPanel] = useState<Panel | null>(null)
   const [game, setGame] = useState(saved)
   // 게임 루프는 화면이 다시 그려지기를 기다리지 않고 여기서 최신 값을 읽는다
   const live = useRef(game)
@@ -433,7 +442,6 @@ function Game({ saved }: { saved: SaveData }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   /** 내 두더지 곁에 있어서 말풍선으로 보여줄 것 */
   const [near, setNear] = useState<Near>(null)
-  const [notiOpen, setNotiOpen] = useState(false)
   const [confirm, setConfirm] = useState<{ message: string; label: string; onConfirm: () => void } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -557,7 +565,7 @@ function Game({ saved }: { saved: SaveData }) {
     })
 
   const startBury = (question?: string) => {
-    setTab('ground')
+    setPanel(null)
     setBury({ question })
   }
 
@@ -568,6 +576,7 @@ function Game({ saved }: { saved: SaveData }) {
     },
     [clock],
   )
+  const toggle = (p: Panel) => setPanel((now) => (now === p ? null : p))
   const nearPost = near?.type === 'post' ? posts.find((p) => p.id === near.id) : undefined
 
   const bubble = bury ? (
@@ -618,23 +627,51 @@ function Game({ saved }: { saved: SaveData }) {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-background">
-        <header
-          className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-end px-3 *:pointer-events-auto ${
-            tab === 'ground' ? '' : 'bg-background'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <ViewButton label="내가 묻은 글" active={tab === 'mine'} onClick={() => setTab(tab === 'mine' ? 'ground' : 'mine')}>
+        <main className="absolute inset-0">
+          <GroundView
+            world={world}
+            live={live}
+            clock={clock}
+            onShovel={onShovel}
+            paused={!!confirm}
+            writing={!!bury}
+            bubble={panel ? null : bubble}
+            onNear={onNear}
+            guide={panel ? '' : guide}
+            onBury={() => startBury()}
+            onTime={(h) => moveClock(live.current.skippedMs + h * HOUR)}
+            onReset={reset}
+          />
+        </main>
+
+        {panel === 'mine' && (
+          <MineView posts={mine} now={now} expanded={expanded} setExpanded={setExpanded} onBury={() => startBury()} />
+        )}
+        {panel === 'dug' && <DugView posts={dug} now={now} onReply={addReply} onReport={report} />}
+        {panel === 'noti' && (
+          <NotiList
+            notis={notis}
+            onPick={(n) => {
+              update({ notis: notis.map((x) => (x.id === n.id ? { ...x, read: true } : x)) })
+              setPanel('mine')
+              setExpanded(n.postId)
+            }}
+          />
+        )}
+
+        {/* 글을 쓰는 동안에는 말풍선이 넓게 쓰도록 비켜 준다 */}
+        {!bury && (
+          <nav aria-label="글과 알림" className="absolute right-3 top-3 z-30 flex flex-col gap-2">
+            <ViewButton label="내가 묻은 글" active={panel === 'mine'} onClick={() => toggle('mine')}>
               <PixelIcon rows={MOUND_ICON} colors={MOUND_COLOR} dot={2.2} />
             </ViewButton>
-            <ViewButton label="캐진 글" active={tab === 'dug'} onClick={() => setTab(tab === 'dug' ? 'ground' : 'dug')}>
+            <ViewButton label="캐진 글" active={panel === 'dug'} onClick={() => toggle('dug')}>
               <PixelIcon rows={ORE_ICON} colors={ICON_COLOR} dot={2.2} />
             </ViewButton>
-            <button
-              type="button"
-              onClick={() => setNotiOpen(true)}
-              aria-label={unread ? `알림, 안 읽은 알림 ${unread}개` : '알림'}
-              className="relative flex size-11 items-center justify-center rounded-xl border border-border bg-card/85 text-foreground"
+            <ViewButton
+              label={unread ? `알림, 안 읽은 알림 ${unread}개` : '알림'}
+              active={panel === 'noti'}
+              onClick={() => toggle('noti')}
             >
               <Bell className="size-5" />
               {unread > 0 && (
@@ -642,51 +679,8 @@ function Game({ saved }: { saved: SaveData }) {
                   {unread}
                 </span>
               )}
-            </button>
-          </div>
-        </header>
-
-        <main className="absolute inset-0">
-          {tab === 'ground' && (
-            <GroundView
-              world={world}
-              live={live}
-              clock={clock}
-              onShovel={onShovel}
-              paused={!!confirm}
-              writing={!!bury}
-              bubble={bubble}
-              onNear={onNear}
-              guide={guide}
-              onBury={() => startBury()}
-              onTime={(h) => moveClock(live.current.skippedMs + h * HOUR)}
-              onReset={reset}
-            />
-          )}
-          {tab === 'dug' && (
-            <DugView
-              posts={dug}
-              now={now}
-              onReply={addReply}
-              onReport={report}
-            />
-          )}
-          {tab === 'mine' && (
-            <MineView posts={mine} now={now} expanded={expanded} setExpanded={setExpanded} onBury={() => startBury()} />
-          )}
-        </main>
-
-        {notiOpen && (
-          <NotiList
-            notis={notis}
-            onClose={() => setNotiOpen(false)}
-            onPick={(n) => {
-              update({ notis: notis.map((x) => (x.id === n.id ? { ...x, read: true } : x)) })
-              setNotiOpen(false)
-              setTab('mine')
-              setExpanded(n.postId)
-            }}
-          />
+            </ViewButton>
+          </nav>
         )}
 
         {confirm && (

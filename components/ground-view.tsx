@@ -62,6 +62,7 @@ const snapScale = (z: number, width: number, dpr: number) =>
 const REST_TICKS = 18 // 땅속에서 이만큼 멈춰 있으면 묻기 버튼이 뜬다
 const NEAR_IN = 11 // 광물이 이만큼 가까우면 말풍선이 뜨고
 const NEAR_OUT = 17 // 이보다 멀어지면 닫힌다
+const BUTTONS_W = 64 // 오른쪽 위 버튼 줄의 너비(CSS 픽셀). 말풍선이 버튼을 가리지 않게 한다
 const DROP_TICKS = 50 // 묻은 광물이 흙 속으로 들어가는 시간
 const STONE_LOOK: Look = { palette: ['#4a4652', '#948f9d', '#aaa5b3', '#bfbac8', '#e2dee9'], seed: 7 }
 const DIG_TICKS = 16 // 이만큼 파면 한 삽으로 친다
@@ -513,11 +514,11 @@ export function GroundView({
       const above = Math.min(meTop, target ? (target.y - 1 - viewTop) * scale : Infinity) - 10
       const below = Math.max(me.y + 7, target ? target.y + 7 : -Infinity)
       const belowPx = (below - viewTop) * scale + 10
-      const isAbove = above - 60 >= 170
-      const room = isAbove ? above - 60 : Math.max(170, view.height - 170 - belowPx)
+      const isAbove = above - 12 >= 170
+      const room = isAbove ? above - 12 : Math.max(170, view.height - 170 - belowPx)
       el.style.setProperty('--room', `${Math.floor(room)}px`)
       const half = el.offsetWidth / 2
-      const bx = Math.max(half + 12, Math.min(view.width - half - 12, ax))
+      const bx = Math.max(half + 12, Math.min(view.width - half - (writing ? 12 : BUTTONS_W), ax))
       const y = isAbove ? above : belowPx
       el.style.transform = `translate(${bx}px, ${y}px) translate(-50%, ${isAbove ? '-100%' : '0'})`
       const tx = Math.max(bx - half + 20, Math.min(bx + half - 20, ax))
@@ -843,7 +844,7 @@ export function GroundView({
       {bubble && (
         <>
           <div ref={tailRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20 size-3 bg-card" />
-          <div ref={bubbleRef} className="absolute left-0 top-0 z-20 w-[min(360px,calc(100%-24px))] select-text">
+          <div ref={bubbleRef} className={`absolute left-0 top-0 z-20 select-text ${writing ? 'w-[min(360px,calc(100%-24px))]' : 'w-[min(360px,calc(100%-76px))]'}`}>
             {bubble}
           </div>
         </>
