@@ -1,9 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Clock } from 'lucide-react'
+import { SHOVEL, SHOVEL_COLOR } from '@/components/bubbles'
 import { MovePad } from '@/components/move-pad'
+import { PixelIcon } from '@/components/pixel-icon'
 import { cellOf, createGround, disturb, hash, heapAt, isDisturbed, keyOf, settle, LOOSE_TICKS, type Cell, type Ground } from '@/lib/game/ground'
-import { NO_INPUT, R, TICKS_PER_SEC, createMole, inSoil, stepMole, type Input, type Mole } from '@/lib/game/mole'
+import { LAND_LEFT, LAND_RIGHT, NO_INPUT, R, TICKS_PER_SEC, createMole, inSoil, stepMole, type Input, type Mole } from '@/lib/game/mole'
 import { createNpc, npcInput, type Npc } from '@/lib/game/npc'
 import { exposure, spotsOf, type IsOpen, type Spot } from '@/lib/game/treasure'
 import { drawMineral } from '@/lib/mineral/shape'
@@ -15,16 +18,20 @@ import type { Mineral, Post, SaveData } from '@/lib/storage'
 /* ───────────────────────── 땅 세상 ───────────────────────── */
 
 type Crumb = { x: number; y: number; vx: number; vy: number; life: number; color: number }
-/** 캐낸 것의 겉모습. 솟아오르는 장면에 쓴다 */
-export type Prize = Pick<Mineral, 'palette' | 'seed'>
+/** 광물의 겉모습 */
+type Look = Pick<Mineral, 'palette' | 'seed'>
+/** 내 두더지 곁에 있어서 말풍선을 띄울 것 */
+export type Near = { type: 'post'; id: string } | { type: 'stone'; question: string } | null
 export type World = {
   ground: Ground
   /** 0번이 나, 나머지는 예시 */
   moles: Mole[]
   npcs: Npc[]
   crumbs: Crumb[]
-  /** 방금 캐낸 것이 솟아오르는 중이면 그 자리와 지난 시간 */
-  prize: (Prize & { x: number; y: number; age: number }) | null
+  /** 방금 묻은 광물이 흙 속으로 들어가는 중이면 그 자리와 지난 시간 */
+  drop: (Look & { x: number; y: number; age: number }) | null
+  /** 파다가 나온 질문 돌. 멀어지면 다시 묻혀 사라진다 */
+  stone: { x: number; y: number; question: string } | null
   /** 화면 한가운데의 자리. follow면 내 두더지를 따라간다 */
   cam: { x: number; y: number; follow: boolean }
 }
@@ -36,7 +43,8 @@ export function createWorld(): World {
     moles: [createMole(START_X), ...homes.map((x, i) => createMole(x, i === 0 ? 0 : Math.PI))],
     npcs: homes.map((x, i) => createNpc(x, (Date.now() + i * 7919) | 0)),
     crumbs: [],
-    prize: null,
+    drop: null,
+    stone: null,
     cam: { x: START_X, y: 0, follow: true },
   }
 }
@@ -45,9 +53,14 @@ export function createWorld(): World {
 
 const CELLS_ACROSS = 96 // 화면 가로에 보이는 알갱이 수의 기준
 const SKY_PX = 205 // 땅 위에 있을 때 하늘의 높이(CSS 픽셀)
-const ZOOM_IN = 8 // 한 알의 가장 큰 크기(CSS 픽셀)
+const ZOOM_IN = 5 // 한 알의 가장 큰 크기(CSS 픽셀)
 const MOST_CELLS = 960 // 가장 축소했을 때 가로로 보이는 알갱이 수. 폰에서는 한 알이 1픽셀일 때까지
 const fitZoom = (z: number, width: number) => Math.max(1, width / MOST_CELLS, Math.min(ZOOM_IN, z))
+const REST_TICKS = 18 // 땅속에서 이만큼 멈춰 있으면 묻기 버튼이 뜬다
+const NEAR_IN = 11 // 광물이 이만큼 가까우면 말풍선이 뜨고
+const NEAR_OUT = 17 // 이보다 멀어지면 닫힌다
+const DROP_TICKS = 50 // 묻은 광물이 흙 속으로 들어가는 시간
+const STONE_LOOK: Look = { palette: ['#4a4652', '#948f9d', '#aaa5b3', '#bfbac8', '#e2dee9'], seed: 7 }
 const DIG_TICKS = 16 // 이만큼 파면 한 삽으로 친다
 const FADE_DEPTH = 110 // 이쯤에서 흙이 눈에 띄게 어두워진다
 
@@ -63,6 +76,7 @@ const cssOf = (c: number) => `rgb(${c & 255} ${(c >> 8) & 255} ${(c >> 16) & 255
 
 const GRASS = [pack(hex('#6aa84f')), pack(hex('#4f8a3c'))]
 const HOLLOW = pack(CAVITY)
+const WALL = pack(hex('#1c181d')) // 땅의 양 끝 너머의 암벽
 const STAR = pack(hex('#e8e4ff'))
 
 /** 깊이마다의 흙 색. 아래로 끝이 없으니 필요할 때 만들어 둔다 */
@@ -98,9 +112,9 @@ type View = { w: number; h: number; scale: number; width: number; height: number
 /** 돌아간 두더지 그림. 방향 16개와 발 모양 2개라 한 번씩만 그려 두고 쓴다 */
 const sprites = new Map<string, HTMLCanvasElement>()
 const SPRITE_HALF = 9
-function spriteOf(angle: number, frame: number) {
+function spriteOf(angle: number, frame: number, mine: boolean) {
   const turn = ((Math.round(angle / (Math.PI / 8)) % 16) + 16) % 16
-  const key = `${turn}-${frame % 2}`
+  const key = `${turn}-${frame % 2}-${mine}`
   let sprite = sprites.get(key)
   if (!sprite) {
     sprite = document.createElement('canvas')
@@ -108,7 +122,7 @@ function spriteOf(angle: number, frame: number) {
     const ctx = sprite.getContext('2d')!
     for (let dy = -SPRITE_HALF; dy <= SPRITE_HALF; dy++)
       for (let dx = -SPRITE_HALF; dx <= SPRITE_HALF; dx++) {
-        const c = moleAt(dx, dy, turn * (Math.PI / 8), frame)
+        const c = moleAt(dx, dy, turn * (Math.PI / 8), frame, mine)
         if (!c) continue
         ctx.fillStyle = c
         ctx.fillRect(dx + SPRITE_HALF, dy + SPRITE_HALF, 1, 1)
@@ -123,6 +137,32 @@ function spriteOf(angle: number, frame: number) {
  * 멀리서 넓게 볼 때 칸마다 색을 다시 구하면 느려진다.
  */
 const TILE = 64
+
+/** 하늘에 도트로 찍힌 게임 이름. 점 하나가 알갱이 2×2개다 */
+const TITLE = [
+  ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+  ['.....', '.....', '#...#', '#...#', '#...#', '#..##', '.##.#'],
+  ['....', '....', '#.##', '##..', '#...', '#...', '#...'],
+  ['.....', '.....', '#...#', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
+  ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.'],
+  ['.....', '.....', '.###.', '#...#', '#...#', '#...#', '.###.'],
+]
+const TITLE_GAP = 3
+const TITLE_TOP = -38
+const TITLE_COLOR = pack(hex('#f2c14e'))
+const titleCells = new Set<number>()
+{
+  const width = TITLE.reduce((sum, g) => sum + g[0].length * 2 + TITLE_GAP, -TITLE_GAP)
+  let x = START_X - Math.round(width / 2)
+  for (const glyph of TITLE) {
+    glyph.forEach((row, dy) =>
+      [...row].forEach((ch, dx) => {
+        if (ch === '#') for (let i = 0; i < 4; i++) titleCells.add(keyOf(x + dx * 2 + (i % 2), TITLE_TOP + dy * 2 + (i >> 1)))
+      }),
+    )
+    x += glyph[0].length * 2 + TITLE_GAP
+  }
+}
 const MOST_TILES = 600
 const tiles = new Map<number, Uint32Array>()
 function tileAt(tx: number, ty: number) {
@@ -134,8 +174,11 @@ function tileAt(tx: number, ty: number) {
   for (let i = 0; i < tile.length; i++) {
     const x = tx * TILE + (i % TILE)
     const y = ty * TILE + Math.floor(i / TILE)
-    if (y >= 0) tile[i] = soilColor(x, y)
-    else if (y === -1 && hash(x, 0, 2) < 0.3) tile[i] = GRASS[0]
+    const wall = x < LAND_LEFT || x >= LAND_RIGHT
+    if (y >= 0 && wall) tile[i] = tint(WALL, (hash(x >> 2, y >> 2, 6) - 0.4) * 0.12)
+    else if (y >= 0) tile[i] = soilColor(x, y)
+    else if (titleCells.has(keyOf(x, y))) tile[i] = TITLE_COLOR
+    else if (y === -1 && !wall && hash(x, 0, 2) < 0.3) tile[i] = GRASS[0]
     else if (y < -8 && hash(x, y, 1) < 0.004) tile[i] = STAR
     else tile[i] = skyColor(-y)
   }
@@ -249,7 +292,7 @@ function drawPointer(ctx: CanvasRenderingContext2D, x: number, y: number, angle:
 }
 
 const gems = new Map<string, HTMLCanvasElement>()
-function gemOf({ palette, seed }: Prize) {
+function gemOf({ palette, seed }: Look) {
   const key = `${seed}-${palette.join()}`
   let gem = gems.get(key)
   if (!gem) {
@@ -287,7 +330,10 @@ export function GroundView({
   live,
   clock,
   onShovel,
+  onNear,
   paused,
+  writing,
+  bubble,
   guide,
   onBury,
   onTime,
@@ -296,9 +342,14 @@ export function GroundView({
   world: World
   live: RefObject<SaveData>
   clock: () => number
-  /** 무언가 캤으면 그 겉모습. 결과 창은 솟아오르는 장면 뒤에 부르는 쪽이 연다 */
-  onShovel: (removed: Cell[], isOpen: IsOpen) => Prize | null
+  /** 질문 돌이 나왔으면 그 질문 */
+  onShovel: (removed: Cell[], isOpen: IsOpen) => string | null
+  onNear: (near: Near) => void
   paused: boolean
+  /** 묻을 글을 쓰는 중. 두더지는 멈추고, 말풍선 자리가 나게 화면이 올라간다 */
+  writing: boolean
+  /** 내 두더지나 찾은 광물 위에 띄울 말풍선 */
+  bubble: ReactNode
   guide: string
   onBury: () => void
   onTime: (h: number) => void
@@ -307,6 +358,13 @@ export function GroundView({
   const boxRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([])
+  const buryRef = useRef<HTMLButtonElement>(null)
+  /** 땅속에서 멈춰 서 있어서 여기에 묻을 수 있는가 */
+  const [resting, setResting] = useState(false)
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  const tailRef = useRef<HTMLDivElement>(null)
+  const nearRef = useRef<Near>(null)
+  const wroteRef = useRef(false)
   const input = useRef<Input>({ ...NO_INPUT })
   /** 땅을 누르고 있는 손가락들. 하나면 밀기, 둘이면 확대와 축소 */
   const fingers = useRef(new Map<number, { x: number; y: number }>())
@@ -335,7 +393,7 @@ export function GroundView({
       if (!width || !height) return
       const dpr = Math.min(3, window.devicePixelRatio || 1)
       // 넓은 화면에서는 두더지를 키우는 대신 땅을 더 많이 보여 준다
-      const normal = Math.min(5, Math.max(3, Math.round(width / CELLS_ACROSS)))
+      const normal = Math.min(4, Math.max(3, Math.round(width / CELLS_ACROSS)))
       zoom.current = fitZoom(zoom.current || normal, width)
       setSize({ width, height, dpr })
       setScale(Math.max(1, Math.round(zoom.current * dpr)) / dpr)
@@ -343,6 +401,12 @@ export function GroundView({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  // 다른 화면에 다녀오면 곁에 있는 것을 처음부터 다시 찾는다
+  useEffect(() => {
+    nearRef.current = null
+    onNear(null)
+  }, [world, onNear])
 
   /** (x, y)에 보이는 땅을 그 자리에 둔 채 확대하거나 축소한다 */
   const zoomBy = useCallback(
@@ -397,6 +461,8 @@ export function GroundView({
     let dug: Cell[] = []
     let digTicks = 0
     let shown: boolean | null = null
+    let restTicks = 0
+    let rested: boolean | null = null
 
     /** 광물의 자리. 글이 바뀌었거나 1초가 지났을 때만 다시 계산한다 */
     const locate = () => {
@@ -411,39 +477,104 @@ export function GroundView({
     }
 
     // 땅 위에서는 위쪽 버튼과 안내 문구에 가리지 않을 만큼만 하늘을 보이고, 깊이 들어가면 한가운데에 둔다
-    const goal = () => ({ x: me.x, y: Math.max(me.y, Math.min(h * 0.24, h / 2 - SKY_PX / scale)) })
+    /** 화면이 땅의 양 끝을 넘지 않게 한다. 땅보다 넓게 볼 때는 땅을 가운데 둔다 */
+    const inside = (x: number) => {
+      const middle = (LAND_LEFT + LAND_RIGHT) / 2
+      const room = Math.max(0, (LAND_RIGHT - LAND_LEFT - w) / 2)
+      return Math.max(middle - room, Math.min(middle + room, x))
+    }
+    const goal = () => ({
+      x: inside(me.x),
+      y: writing ? me.y - h * 0.26 : Math.max(me.y, Math.min(h * 0.24, h / 2 - SKY_PX / scale)),
+    })
     const follow = (k: number) => {
       const g = goal()
       cam.x += (g.x - cam.x) * k
       cam.y += (g.y - cam.y) * k
     }
-    if (cam.follow) follow(1)
+    // 쓰기를 시작하고 끝낼 때만 화면이 스르르 움직인다
+    if (cam.follow && !writing && !wroteRef.current) follow(1)
+    wroteRef.current = writing
     let before = { cam: { ...cam }, moles: moles.map((m) => ({ x: m.x, y: m.y })) }
+
+    /** 말풍선을 내 두더지와 광물의 위쪽에 둔다. 위에 자리가 없으면 아래쪽에 둔다 */
+    const placeBubble = (viewLeft: number, viewTop: number) => {
+      const el = bubbleRef.current
+      const tail = tailRef.current
+      if (!el || !tail) return
+      const near = nearRef.current
+      const target = writing || !near ? null : near.type === 'stone' ? world.stone : spots.get(near.id)
+      const ax = ((target ? target.x + 3 : me.x) - viewLeft) * scale
+      // 이름표까지 가리지 않게 한다
+      const meTop = (me.y - 8 - viewTop) * scale - 18
+      const above = Math.min(meTop, target ? (target.y - 1 - viewTop) * scale : Infinity) - 10
+      const below = Math.max(me.y + 7, target ? target.y + 7 : -Infinity)
+      const belowPx = (below - viewTop) * scale + 10
+      const isAbove = above - 60 >= 170
+      const room = isAbove ? above - 60 : Math.max(170, view.height - 170 - belowPx)
+      el.style.setProperty('--room', `${Math.floor(room)}px`)
+      const half = el.offsetWidth / 2
+      const bx = Math.max(half + 12, Math.min(view.width - half - 12, ax))
+      const y = isAbove ? above : belowPx
+      el.style.transform = `translate(${bx}px, ${y}px) translate(-50%, ${isAbove ? '-100%' : '0'})`
+      const tx = Math.max(bx - half + 20, Math.min(bx + half - 20, ax))
+      tail.style.transform = `translate(${tx - 6}px, ${y - 6}px) rotate(45deg)`
+    }
+
+    /** 가까이 있는 광물이나 질문 돌을 찾아 바뀌었을 때만 알린다 */
+    const lookAround = (posts: Post[], now: number) => {
+      const away = (s: Spot) => Math.hypot(s.x + 3 - me.x, s.y + 3 - me.y)
+      if (world.stone && away(world.stone) > NEAR_OUT) world.stone = null
+      const was = nearRef.current
+      let next: Near = null
+      if (world.stone) next = was?.type === 'stone' ? was : { type: 'stone', question: world.stone.question }
+      else if (inSoil(me)) {
+        let best = Infinity
+        for (const p of posts) {
+          const spot = spots.get(p.id)
+          if (!spot || p.dugAt !== null || now < p.hardenAt || live.current.hiddenIds.includes(p.id)) continue
+          const open = was?.type === 'post' && was.id === p.id
+          const d = away(spot)
+          if (d > (open ? NEAR_OUT : NEAR_IN) || (p.mine && !open && exposure(isOpen, spot) === 0)) continue
+          // 보고 있던 글은 벗어날 때까지 그대로 둔다
+          const score = open ? -1 : d
+          if (score >= best) continue
+          best = score
+          next = open ? was : { type: 'post', id: p.id }
+        }
+      }
+      if (next === was) return
+      nearRef.current = next
+      if (next) buzz(15)
+      onNear(next)
+    }
 
     /** t는 지난 규칙과 이번 규칙 사이의 어디쯤인지(0~1). 화면 주사율이 60이 아니어도 매끄럽게 움직인다 */
     const draw = (t = 1) => {
-      cam.y = Math.max(cam.y, -h * 0.1)
+      cam.y = Math.max(cam.y, -h * 0.3)
+      cam.x = inside(cam.x)
       const between = (a: number, b: number) => a + (b - a) * t
       const viewLeft = between(before.cam.x, cam.x) - w / 2
       const viewTop = between(before.cam.y, cam.y) - h / 2
       const left = Math.floor(viewLeft)
       const top = Math.floor(viewTop)
       const { posts, now } = locate()
+      const { hiddenIds } = live.current
       paint(px, cols, lines, left, top, world)
       landCtx.putImageData(img, 0, 0)
 
       // 다 굳은 글은 흙 속에서도 비쳐 보인다. 내가 묻은 글은 직접 파서 드러나기 전까지 알려주지 않는다
-      let near: Spot | null = null
+      let closest: Spot | null = null
       let nearest = Infinity
       let anyOnScreen = false
       const glows: { x: number; y: number; color: string; strong: number }[] = []
       for (const p of posts) {
         const spot = spots.get(p.id)
-        if (!spot || p.dugAt !== null || now < p.hardenAt) continue
+        if (!spot || p.dugAt !== null || now < p.hardenAt || hiddenIds.includes(p.id)) continue
         const away = Math.hypot(spot.x + 3 - me.x, spot.y + 3 - me.y)
         if (!p.mine && away < nearest) {
           nearest = away
-          near = spot
+          closest = spot
         }
         if (spot.x + 6 < left || spot.x > left + cols || spot.y + 6 < top || spot.y > top + lines) continue
         const open = exposure(isOpen, spot)
@@ -464,6 +595,15 @@ export function GroundView({
         if (p.mine) continue
         glows.push({ x: spot.x + 3, y: spot.y + 3, color: p.mineral.palette[3], strong })
       }
+      const { stone } = world
+      if (stone)
+        drawMineral(STONE_LOOK.palette, STONE_LOOK.seed, 6).forEach((row, dy) =>
+          row.forEach((color, dx) => {
+            if (!color) return
+            landCtx.fillStyle = color
+            landCtx.fillRect(stone.x + dx - left, stone.y + dy - top, 1, 1)
+          }),
+        )
       for (const c of world.crumbs) {
         landCtx.fillStyle = cssOf(c.color)
         landCtx.fillRect(Math.floor(c.x) - left, Math.floor(c.y) - top, 1, 1)
@@ -492,34 +632,37 @@ export function GroundView({
         const sx = between(before.moles[i].x, m.x) - viewLeft
         const sy = between(before.moles[i].y, m.y) - viewTop
         const label = labelRefs.current[i]
-        if (label) {
-          label.style.transform = `translate(${sx * scale}px, ${(sy - 8) * scale}px) translate(-50%, -100%)`
-          // 솟아오르는 광물을 가리지 않게 한다
-          label.style.opacity = i === 0 && world.prize ? '0' : ''
-        }
+        if (label) label.style.transform = `translate(${sx * scale}px, ${(sy - 8) * scale}px) translate(-50%, -100%)`
+        if (i === 0 && buryRef.current)
+          buryRef.current.style.transform = `translate(${Math.max(40, Math.min(view.width - 40, sx * scale))}px, ${(sy - 8) * scale - 26}px) translate(-50%, -100%)`
         if (i === 0) visible = sx > -4 && sx < w + 4 && sy > -4 && sy < h + 4
         if (sx < -10 || sx > w + 10 || sy < -10 || sy > h + 10) continue
-        const sprite = spriteOf(m.angle, m.moving ? Math.floor(ground.tick / 7) : 0)
+        const sprite = spriteOf(m.angle, m.moving ? Math.floor(ground.tick / 7) : 0, i === 0)
         const size = sprite.width * unit
         ctx.drawImage(sprite, sx * unit - size / 2, sy * unit - size / 2, size, size)
-        if (i === 0 && near && !anyOnScreen && !world.prize)
-          drawPointer(ctx, sx * unit, sy * unit, Math.atan2(near.y + 3 - m.y, near.x + 3 - m.x), unit, ground.tick)
+        if (i === 0 && closest && !anyOnScreen)
+          drawPointer(ctx, sx * unit, sy * unit, Math.atan2(closest.y + 3 - m.y, closest.x + 3 - m.x), unit, ground.tick)
       }
 
-      const { prize } = world
-      if (prize) {
-        // 빙글 튀어 오르며 커진다
-        const k = Math.min(1, prize.age / 26)
-        const ease = 1 - (1 - k) ** 3
-        const gx = (prize.x - viewLeft) * unit
-        const gy = (prize.y - viewTop - ease * 24) * unit
-        const gemSize = 12 * unit * (0.5 + ease * 1.3)
-        ctx.save()
-        ctx.translate(gx, gy)
-        ctx.drawImage(gemOf(prize), -gemSize / 2, -gemSize / 2, gemSize, gemSize)
-        ctx.restore()
+      const { drop } = world
+      if (drop) {
+        // 머리 위에서 내려와 작아지며 흙 속으로 들어간다
+        const k = Math.min(1, drop.age / DROP_TICKS)
+        const gemSize = unit * (18 - 12 * k)
+        const gx = (drop.x - viewLeft) * unit
+        const gy = (drop.y - viewTop - 20 * (1 - k * k)) * unit
+        ctx.globalAlpha = Math.min(1, (1 - k) * 4)
+        ctx.drawImage(gemOf(drop), gx - gemSize / 2, gy - gemSize / 2, gemSize, gemSize)
+        ctx.globalAlpha = 1
       }
 
+      placeBubble(viewLeft, viewTop)
+
+      const rest = visible && restTicks >= REST_TICKS && !nearRef.current && !writing
+      if (rest !== rested) {
+        rested = rest
+        setResting(rest)
+      }
       if (visible !== shown) {
         shown = visible
         setMeVisible(visible)
@@ -532,10 +675,12 @@ export function GroundView({
       ground.tick++
       const { posts, now } = locate()
       const minerals = posts.filter((p) => p.dugAt === null).map((p) => spots.get(p.id)!)
-      // 캐낸 것이 솟아오르는 동안에는 잠깐 멈춰서 바라본다
-      if (world.prize) world.prize.age++
+      if (world.drop && ++world.drop.age >= DROP_TICKS) {
+        burst(world, world.drop.x, world.drop.y, [looseColor(0, 40, 1), looseColor(1, 40, 1)], 10, 0.8)
+        world.drop = null
+      }
       moles.forEach((m, i) => {
-        const wish = i > 0 ? npcInput(npcs[i - 1], m, minerals) : world.prize ? NO_INPUT : input.current
+        const wish = i > 0 ? npcInput(npcs[i - 1], m, minerals) : writing ? NO_INPUT : input.current
         const ahead = 7
         const loose = isOpen(Math.floor(m.x + Math.cos(m.angle) * ahead), Math.floor(m.y + Math.sin(m.angle) * ahead))
         stepMole(m, wish, loose)
@@ -545,17 +690,19 @@ export function GroundView({
         for (const c of fresh) dug.push(c)
         if (++digTicks < DIG_TICKS) return
         digTicks = 0
-        const prize = dug.length > 0 ? onShovel(dug, isOpen) : null
+        const question = dug.length > 0 ? onShovel(dug, isOpen) : null
         dug = []
-        if (!prize) return
-        const x = m.x + Math.cos(m.angle) * 6
-        const y = m.y + Math.sin(m.angle) * 6
-        world.prize = { palette: prize.palette, seed: prize.seed, x, y, age: 0 }
-        burst(world, x, y, prize.palette.slice(1).map((c) => pack(hex(c))), 12, 1)
-        buzz([25, 40, 45])
+        if (question)
+          world.stone = {
+            x: Math.round(m.x + Math.cos(m.angle) * 8 - 3),
+            y: Math.max(1, Math.round(m.y + Math.sin(m.angle) * 8 - 3)),
+            question,
+          }
       })
       if (me.moving) cam.follow = true
-      if (cam.follow) follow(0.12)
+      restTicks = me.moving || !inSoil(me) || world.drop ? 0 : restTicks + 1
+      if (cam.follow || writing) follow(0.12)
+      lookAround(posts, now)
       for (const c of world.crumbs) {
         c.x += c.vx
         c.y += c.vy
@@ -568,8 +715,6 @@ export function GroundView({
       if (ground.tick % 120 === 0) settle(ground)
     }
 
-    // 결과 창이 떴으면 솟아오르는 장면은 끝났다
-    if (paused) world.prize = null
     draw()
     if (paused) return
     let last = performance.now()
@@ -585,11 +730,11 @@ export function GroundView({
       frame = requestAnimationFrame(loop)
     })
     return () => cancelAnimationFrame(frame)
-  }, [world, live, clock, onShovel, paused, view, move])
+  }, [world, live, clock, onShovel, onNear, paused, writing, view, move])
 
   // 방향키와 WASD로도 움직인다
   useEffect(() => {
-    if (paused) return
+    if (paused || writing) return
     const held = new Set<string>()
     const apply = () => {
       let x = 0
@@ -602,6 +747,8 @@ export function GroundView({
       move(x / len, y / len)
     }
     const onDown = (e: KeyboardEvent) => {
+      // 댓글을 쓰는 동안에는 글자로 받는다
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
       if (!KEYS[e.code] || e.ctrlKey || e.metaKey || e.altKey) return
       e.preventDefault()
       if (held.has(e.code)) return
@@ -624,7 +771,7 @@ export function GroundView({
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', release)
     }
-  }, [paused, move])
+  }, [paused, writing, move])
 
   return (
     <div ref={boxRef} className="relative size-full select-none overflow-hidden">
@@ -676,32 +823,44 @@ export function GroundView({
         </span>
       ))}
 
-      {guide && (
+      <button
+        ref={buryRef}
+        type="button"
+        aria-label="여기에 묻기"
+        title="여기에 묻기"
+        onClick={onBury}
+        className={`absolute left-0 top-0 z-10 flex size-14 items-center justify-center rounded-2xl bg-primary shadow-[0_3px_0_0_#9c7424] transition-opacity duration-150 after:absolute after:-bottom-2.5 after:left-1/2 after:-translate-x-1/2 after:border-x-8 after:border-t-8 after:border-x-transparent after:border-t-[#9c7424] ${
+          resting ? 'opacity-100' : 'invisible opacity-0'
+        }`}
+      >
+        <PixelIcon rows={SHOVEL} colors={SHOVEL_COLOR} dot={2.75} />
+      </button>
+      <h1 className="sr-only">BuryGo</h1>
+
+      {bubble && (
+        <>
+          <div ref={tailRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20 size-3 bg-card" />
+          <div ref={bubbleRef} className="absolute left-0 top-0 z-20 w-[min(360px,calc(100%-24px))] select-text">
+            {bubble}
+          </div>
+        </>
+      )}
+
+      {guide && !writing && (
         <p
-          className="pointer-events-none absolute inset-x-6 top-16 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 text-center text-xs leading-relaxed text-foreground text-pretty"
+          className="pointer-events-none absolute inset-x-6 bottom-44 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 whitespace-pre-line text-center text-xs leading-relaxed text-foreground"
           aria-live="polite"
         >
           {guide}
         </p>
       )}
 
-      <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex items-end justify-between *:pointer-events-auto">
-        {meVisible ? (
-          <MovePad knob={knob} onMove={move} />
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              world.cam.follow = true
-            }}
-            className="h-11 rounded-xl border border-primary/50 bg-card/90 px-4 text-sm font-bold text-primary"
-          >
-            나에게 돌아가기
-          </button>
-        )}
-        <div className="flex flex-col items-end gap-2">
+      <div
+        className={`pointer-events-none absolute inset-x-4 bottom-4 z-10 items-end justify-between *:pointer-events-auto ${writing ? 'hidden' : 'flex'}`}
+      >
+        <div className="relative flex items-end gap-2">
           {toolsOpen && (
-            <div className="flex flex-col gap-1 rounded-md border border-border bg-card/95 p-1.5">
+            <div className="absolute bottom-full left-0 mb-2 flex flex-col gap-1 rounded-md border border-border bg-card/95 p-1.5">
               {(
                 [
                   ['+1시간', 1],
@@ -730,20 +889,28 @@ export function GroundView({
           )}
           <button
             type="button"
+            aria-label="시연 도구"
+            title="시연 도구: 시간 감기"
             aria-expanded={toolsOpen}
             onClick={() => setToolsOpen((v) => !v)}
-            className="rounded-md border border-border bg-card/90 px-2 py-1 text-xs text-muted-foreground"
+            className="flex size-9 items-center justify-center rounded-lg border border-border bg-card/70 text-muted-foreground"
           >
-            시연 도구 {toolsOpen ? '▾' : '▴'}
-          </button>
-          <button
-            type="button"
-            onClick={onBury}
-            className="h-12 rounded-xl bg-primary px-6 text-base font-bold text-primary-foreground shadow-[0_3px_0_0_#9c7424]"
-          >
-            묻기
+            <Clock className="size-4" />
           </button>
         </div>
+        {meVisible ? (
+          <MovePad knob={knob} onMove={move} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              world.cam.follow = true
+            }}
+            className="h-11 rounded-xl border border-primary/50 bg-card/90 px-4 text-sm font-bold text-primary"
+          >
+            나에게 돌아가기
+          </button>
+        )}
       </div>
     </div>
   )

@@ -11,7 +11,6 @@ export const DAY = 24 * HOUR
 export const SIZE = 6 // 묻힌 광물의 가로세로 알갱이 수
 const LAND_W = 288 // 글을 묻는 가로 범위. 땅은 끝이 없지만 글은 처음 자리 근처에 둔다
 const MAX_DEPTH = 250 // 아무리 오래된 글도 이보다 깊이 내려가지 않는다
-const REACH = 10 // 다 드러난 광물은 이만큼 가까이를 파도 캔다
 const STONE_MIN = 70 // 이만큼 파면 그때부터 조금씩 질문 돌이 나올 수 있다. 쉬지 않고 파면 약 20초
 const STONE_MAX = 80 // 이만큼 파면 반드시 나온다
 const HALF_DEPTH_DAYS = 120 // 이만큼 지나면 가장 깊은 곳의 절반까지 내려간다
@@ -28,6 +27,8 @@ export type Post = {
   buriedAt: number
   hardenAt: number
   x: number
+  /** 묻을 때의 깊이. 없으면 땅 맨 위에 묻은 것이다 */
+  startY?: number
   dugAt: number | null
   replies: Reply[]
   example: boolean
@@ -75,6 +76,9 @@ export function depthOf(buriedAt: number, now: number) {
   return Math.floor(depthRatio(buriedAt, now) * MAX_DEPTH)
 }
 
+/** 글의 지금 깊이. 묻은 자리에서 시작해 새 흙이 쌓인 만큼 내려간다 */
+const depthOfPost = (p: Post, now: number) => (p.startY ?? 0) + depthOf(p.buriedAt, now)
+
 /* ── 자리 ── */
 
 const overlaps = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < SIZE && Math.abs(a.y - b.y) < SIZE
@@ -98,7 +102,7 @@ export function spotsOf(posts: readonly Post[], now: number): Map<string, Spot> 
   const spots = new Map<string, Spot>()
   const taken: Spot[] = []
   for (const p of [...posts].sort((a, b) => a.buriedAt - b.buriedAt)) {
-    const spot = nearestFree(Math.round(p.x), depthOf(p.buriedAt, now), taken)
+    const spot = nearestFree(Math.round(p.x), depthOfPost(p, now), taken)
     taken.push(spot)
     spots.set(p.id, spot)
   }
@@ -137,7 +141,7 @@ export function relocate<P extends Post>(
   rand: Rand,
 ): P {
   const others = [...spotsOf(posts.filter((p) => p.id !== post.id), now).values()]
-  const y = depthOf(post.buriedAt, now)
+  const y = depthOfPost(post, now)
   const here = spotsOf(posts, now).get(post.id) ?? { x: post.x, y }
   const free = COLUMNS.map((x) => ({ x, y })).filter(
     (s) => Math.abs(s.x - here.x) >= SIZE && !others.some((o) => overlaps(o, s)),
@@ -158,59 +162,35 @@ export type Shovel<P extends Post> = {
   now: number
   rand: Rand
 }
-export type Found<P extends Post> = { kind: 'post'; post: P } | { kind: 'stone' } | null
 export type ShovelResult<P extends Post> = {
   posts: P[]
   log: DigLog
-  found: Found<P>
-  /** 다 굳은 글에 닿았지만 아직 덜 드러났다. 「뭔가 반짝여요」를 띄울 때다 */
-  glimpse: boolean
+  /** 질문 돌이 나왔는가 */
+  stone: boolean
 }
 
-/** 알갱이가 광물 자리에서 margin 안에 있는가 */
-const isNear = (c: Cell, { x, y }: Spot, margin: number) =>
-  c.x >= x - margin && c.x < x + SIZE + margin && c.y >= y - margin && c.y < y + SIZE + margin
+/** 알갱이가 광물 자리 안에 있는가 */
+const isIn = (c: Cell, { x, y }: Spot) => c.x >= x && c.x < x + SIZE && c.y >= y && c.y < y + SIZE
 
-/** 한 삽의 결과. 흙이 파인 삽질마다 한 번 부른다 */
+/**
+ * 한 삽의 결과. 흙이 파인 삽질마다 한 번 부른다.
+ * 글에 닿아도 캐지지는 않는다. 글은 그 자리에 있고, 댓글을 달아야 캐진 글이 된다.
+ */
 export function resolveShovel<P extends Post>(s: Shovel<P>): ShovelResult<P> {
   const { isOpen, removed, now, rand, log } = s
   let posts = [...s.posts]
-  if (removed.length === 0) return { posts, log, found: null, glimpse: false }
+  if (removed.length === 0) return { posts, log, stone: false }
 
   const spots = spotsOf(posts, now)
-  let touched = false
-  let best: { post: P; open: number } | null = null
-  const softPosts: P[] = []
-  for (const post of posts) {
-    if (post.dugAt !== null) continue
-    const spot = spots.get(post.id)!
-    const hit = removed.some((c) => isNear(c, spot, 0))
-    if (now < post.hardenAt) {
-      if (hit) softPosts.push(post)
-      continue
-    }
-    if (hit) touched = true
-    // 한 삽에 두 개가 드러나면 하나는 남는다. 다 드러난 광물도 가까이를 파면 캘 수 있게 한다
-    const open = exposure(isOpen, spot)
-    if (open > (best?.open ?? 0.5) && removed.some((c) => isNear(c, spot, REACH)))
-      best = { post, open }
-  }
-
-  for (const post of softPosts) {
+  const hit = posts.filter((p) => p.dugAt === null && removed.some((c) => isIn(c, spots.get(p.id)!)))
+  for (const post of hit) {
+    if (now >= post.hardenAt) continue
     const moved = relocate(post, posts, isOpen, now, rand)
     posts = posts.map((p) => (p.id === moved.id ? moved : p))
   }
-
-  if (best) {
-    const post: P = { ...best.post, dugAt: now }
-    posts = posts.map((p) => (p.id === post.id ? post : p))
-    return { posts, log: { shovels: 0 }, found: { kind: 'post', post }, glimpse: false }
-  }
-  if (touched) return { posts, log: { shovels: 0 }, found: null, glimpse: true }
+  if (hit.some((p) => now >= p.hardenAt)) return { posts, log: { shovels: 0 }, stone: false }
 
   const shovels = log.shovels + 1
-  if (shovels >= STONE_MAX || (shovels >= STONE_MIN && rand() < 0.15)) {
-    return { posts, log: { shovels: 0 }, found: { kind: 'stone' }, glimpse: false }
-  }
-  return { posts, log: { shovels }, found: null, glimpse: false }
+  const stone = shovels >= STONE_MAX || (shovels >= STONE_MIN && rand() < 0.15)
+  return { posts, log: { shovels: stone ? 0 : shovels }, stone }
 }

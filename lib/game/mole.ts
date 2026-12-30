@@ -2,12 +2,15 @@
  * 두더지의 움직임. 화면을 전혀 모르는 순수한 계산만 둔다.
  *
  * 좌표는 흙 알갱이 단위이고 x, y는 몸 한가운데다. y=0이 땅의 맨 윗줄이고 아래로 갈수록 커진다.
- * 땅은 양옆과 아래로 끝이 없다. 흙 속에서는 떨어지지 않고, 땅 위로는 몸 높이까지만 올라온다.
+ * 땅은 가로가 정해져 있고 아래로만 끝이 없다. 흙 속에서는 떨어지지 않고, 땅 위로는 몸 높이까지만 올라온다.
  */
 
 export const TICKS_PER_SEC = 60
 export const R = 5 // 몸의 반지름
 export const SURFACE_Y = -R // 땅 위에 서 있을 때의 y
+/** 땅의 가로 480칸. 글은 가운데 288칸(0~288)에 처음 놓인다 */
+export const LAND_LEFT = -96
+export const LAND_RIGHT = 384
 
 const DIG_SPEED = 42 / TICKS_PER_SEC
 const WALK_SPEED = 56 / TICKS_PER_SEC
@@ -35,6 +38,8 @@ export const createMole = (x: number, angle = 0): Mole => ({ x, y: SURFACE_Y, an
 
 /** 몸이 조금이라도 흙에 들어가 있는가 */
 export const inSoil = (m: Mole) => m.y > SURFACE_Y
+
+const keepInside = (x: number) => Math.max(LAND_LEFT + R, Math.min(LAND_RIGHT - R, x))
 
 /** -π~π로 맞춘 각도 차이 */
 export function angleDiff(to: number, from: number) {
@@ -64,7 +69,7 @@ export function stepMole(m: Mole, input: Input, loose = false) {
       return
     }
     m.angle = dx > 0 ? 0 : Math.PI
-    m.x += Math.sign(dx) * speedUp(WALK_SPEED)
+    m.x = keepInside(m.x + Math.sign(dx) * speedUp(WALK_SPEED))
     return
   }
 
@@ -74,7 +79,7 @@ export function stepMole(m: Mole, input: Input, loose = false) {
     m.angle = angleDiff(m.angle + Math.max(-TURN, Math.min(TURN, d)), 0)
   } else m.angle = want
   const speed = speedUp(DIG_SPEED * (loose ? LOOSE_BOOST : 1))
-  m.x += Math.cos(m.angle) * speed
+  m.x = keepInside(m.x + Math.cos(m.angle) * speed)
   m.y += Math.sin(m.angle) * speed
   if (m.y <= SURFACE_Y) {
     m.y = SURFACE_Y

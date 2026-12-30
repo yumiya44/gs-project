@@ -1,4 +1,4 @@
-/* 도트 두더지. 오른쪽을 보고 있고, 몸 한가운데가 (0, 0)이다. 모두 똑같이 생겼다 */
+/* 도트 두더지. 오른쪽을 보고 있고, 몸 한가운데가 (0, 0)이다. 내 두더지만 안전모를 쓴다 */
 const BODY = [
   '.....bbbbb.......',
   '...bbhhhhbbb.....',
@@ -25,6 +25,14 @@ const COLOR: Record<string, string> = {
   n: '#f08a94',
   t: '#d58b90',
 }
+/** 내 두더지의 안전모. 몸 그림 위에 겹친다 */
+const HELMET = [
+  '.........yyy.....',
+  '........yhhyy....',
+  '........yhyyyw...',
+  '........ooooooo..',
+]
+const HELMET_COLOR: Record<string, string> = { y: '#f7c531', h: '#fff0a8', o: '#b87f16', w: '#ffffff' }
 const PAW = '#f3b0a6'
 const CX = 8
 const CY = 4
@@ -33,7 +41,7 @@ const CY = 4
  * 가운데에서 (dx, dy)만큼 떨어진 칸의 색. 몸이 없는 칸은 null.
  * angle만큼 돌려도 칸 크기는 그대로라 도트가 뭉개지지 않는다.
  */
-export function moleAt(dx: number, dy: number, angle: number, frame: number): string | null {
+export function moleAt(dx: number, dy: number, angle: number, frame: number, mine = false): string | null {
   // 16방향으로만 돌린다. 왼쪽을 볼 때는 뒤집어서 배가 아래에 오게 한다
   const a = Math.round(angle / (Math.PI / 8)) * (Math.PI / 8)
   const c = Math.cos(a)
@@ -41,6 +49,8 @@ export function moleAt(dx: number, dy: number, angle: number, frame: number): st
   const x = Math.round(dx * c + dy * s) + CX
   const side = Math.round(-dx * s + dy * c)
   const y = (c < -0.01 ? -side : side) + CY
+  const hat = mine && HELMET_COLOR[HELMET[y]?.[x]]
+  if (hat) return hat
   if (PAWS[frame % 2].has(`${x},${y}`)) return PAW
   return COLOR[BODY[y]?.[x]] ?? null
 }

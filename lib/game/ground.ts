@@ -3,9 +3,9 @@
  *
  * 흙은 사라지지 않는다. 몸이 있는 자리만 잠깐 비고, 밀려난 흙이 아래부터 흘러내려 다시 메운다.
  * 메워진 자리는 부슬부슬한 흙으로 남았다가 주변과 같아진다. 얕은 곳을 지나가면 땅 위가 솟는다.
- * 땅이 끝없이 넓어서 건드린 칸만 기억하고, 나머지는 모두 단단한 흙으로 본다.
+ * 땅이 아래로 끝없이 깊어서 건드린 칸만 기억하고, 나머지는 모두 단단한 흙으로 본다.
  */
-import { R, TICKS_PER_SEC, inSoil, type Mole } from './mole.ts'
+import { LAND_LEFT, LAND_RIGHT, R, TICKS_PER_SEC, inSoil, type Mole } from './mole.ts'
 
 export const LOOSE_TICKS = 45 * TICKS_PER_SEC // 부슬부슬한 흙이 주변과 같아지기까지
 const HEAP_REACH = 9 // 등이 이보다 얕으면 땅 위가 솟는다
@@ -44,7 +44,7 @@ export function disturb(g: Ground, m: Mole): Cell[] {
   const nose = { x: m.x + Math.cos(m.angle) * 3, y: m.y + Math.sin(m.angle) * 3 }
   const reach = R + 4
   for (let y = Math.max(0, Math.floor(m.y - reach)); y <= m.y + reach; y++)
-    for (let x = Math.floor(m.x - reach); x <= m.x + reach; x++) {
+    for (let x = Math.max(LAND_LEFT, Math.floor(m.x - reach)); x <= m.x + reach && x < LAND_RIGHT; x++) {
       const body = Math.hypot(x + 0.5 - m.x, y + 0.5 - m.y) <= R
       if (!body && Math.hypot(x + 0.5 - nose.x, y + 0.5 - nose.y) > R - 0.5) continue
       const key = keyOf(x, y)
