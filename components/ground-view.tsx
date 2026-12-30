@@ -54,8 +54,11 @@ export function createWorld(): World {
 const CELLS_ACROSS = 96 // 화면 가로에 보이는 알갱이 수의 기준
 const SKY_PX = 205 // 땅 위에 있을 때 하늘의 높이(CSS 픽셀)
 const ZOOM_IN = 5 // 한 알의 가장 큰 크기(CSS 픽셀)
-const MOST_CELLS = 960 // 가장 축소했을 때 가로로 보이는 알갱이 수. 폰에서는 한 알이 1픽셀일 때까지
-const fitZoom = (z: number, width: number) => Math.max(1, width / MOST_CELLS, Math.min(ZOOM_IN, z))
+// 가장 축소해도 땅의 가로 너머는 보이지 않는다. 폰에서는 한 알이 1픽셀일 때까지
+const fitZoom = (z: number, width: number) => Math.max(1, width / (LAND_RIGHT - LAND_LEFT), Math.min(ZOOM_IN, z))
+/** 도트가 고르게 보이는 배율. 반올림하다가 땅보다 넓게 보이지 않게 한다 */
+const snapScale = (z: number, width: number, dpr: number) =>
+  Math.max(1, Math.ceil((width / (LAND_RIGHT - LAND_LEFT)) * dpr), Math.round(z * dpr)) / dpr
 const REST_TICKS = 18 // 땅속에서 이만큼 멈춰 있으면 묻기 버튼이 뜬다
 const NEAR_IN = 11 // 광물이 이만큼 가까우면 말풍선이 뜨고
 const NEAR_OUT = 17 // 이보다 멀어지면 닫힌다
@@ -396,7 +399,7 @@ export function GroundView({
       const normal = Math.min(4, Math.max(3, Math.round(width / CELLS_ACROSS)))
       zoom.current = fitZoom(zoom.current || normal, width)
       setSize({ width, height, dpr })
-      setScale(Math.max(1, Math.round(zoom.current * dpr)) / dpr)
+      setScale(snapScale(zoom.current, width, dpr))
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -413,7 +416,7 @@ export function GroundView({
     (factor: number, x: number, y: number) => {
       if (!view) return
       zoom.current = fitZoom(zoom.current * factor, view.width)
-      const next = Math.max(1, Math.round(zoom.current * view.dpr)) / view.dpr
+      const next = snapScale(zoom.current, view.width, view.dpr)
       if (next === view.scale) return
       const { cam } = world
       if (!cam.follow) {
@@ -477,7 +480,7 @@ export function GroundView({
     }
 
     // 땅 위에서는 위쪽 버튼과 안내 문구에 가리지 않을 만큼만 하늘을 보이고, 깊이 들어가면 한가운데에 둔다
-    /** 화면이 땅의 양 끝을 넘지 않게 한다. 땅보다 넓게 볼 때는 땅을 가운데 둔다 */
+    /** 화면이 땅의 양 끝을 넘지 않게 한다 */
     const inside = (x: number) => {
       const middle = (LAND_LEFT + LAND_RIGHT) / 2
       const room = Math.max(0, (LAND_RIGHT - LAND_LEFT - w) / 2)
@@ -554,7 +557,7 @@ export function GroundView({
       cam.y = Math.max(cam.y, -h * 0.3)
       cam.x = inside(cam.x)
       const between = (a: number, b: number) => a + (b - a) * t
-      const viewLeft = between(before.cam.x, cam.x) - w / 2
+      const viewLeft = inside(between(before.cam.x, cam.x)) - w / 2
       const viewTop = between(before.cam.y, cam.y) - h / 2
       const left = Math.floor(viewLeft)
       const top = Math.floor(viewTop)
