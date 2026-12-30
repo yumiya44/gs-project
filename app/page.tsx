@@ -35,8 +35,9 @@ const STONE: Palette = ['#4a4652', '#948f9d', '#aaa5b3', '#bfbac8', '#e2dee9']
 
 const HARDEN_LABEL = ['1시간', '6시간', '1일', '3일', '7일', '14일', '30일', '90일', '180일', '365일']
 
-const GUIDE_INIT = '조이스틱을 민 쪽으로 파고 가요. 아래로 갈수록 오래전에 묻힌 글이에요'
-const GUIDE_SHINE = '뭔가 반짝여요. 조금만 더 파 보세요'
+/** 파기 시작하면 사라진다 */
+const GUIDE_INIT = '광물이 보이는 쪽으로 파 보세요'
+const REVEAL_MS = 800 // 광물이 솟아오르는 장면을 보여준 뒤 결과 창을 연다
 
 /* ───────────────────────── 도트 도우미 ───────────────────────── */
 
@@ -994,7 +995,6 @@ function Game({ saved }: { saved: SaveData }) {
 
   const closeResult = () => {
     setResult(null)
-    setGuide(GUIDE_INIT)
   }
 
   // 1초마다, 그리고 화면을 떠날 때 저장한다
@@ -1054,16 +1054,17 @@ function Game({ saved }: { saved: SaveData }) {
       })
       const moved = r.posts.some((p, i) => p !== posts[i])
       update({ digLog: r.log, ...(moved && { posts: r.posts }) })
-      if (r.found) {
-        setNow(at)
-        setResult(
-          r.found.kind === 'post'
-            ? { type: 'post', id: r.found.post.id }
-            : { type: 'stone', q: STONE_QUESTIONS[Math.floor(Math.random() * STONE_QUESTIONS.length)] },
-        )
-      }
-      else setGuide(r.glimpse ? GUIDE_SHINE : GUIDE_INIT)
-      return r.found !== null
+      setGuide('')
+      if (!r.found) return null
+      const next =
+        r.found.kind === 'post'
+          ? { type: 'post' as const, id: r.found.post.id }
+          : { type: 'stone' as const, q: STONE_QUESTIONS[Math.floor(Math.random() * STONE_QUESTIONS.length)] }
+      setTimeout(() => {
+        setNow(clock())
+        setResult(next)
+      }, REVEAL_MS)
+      return r.found.kind === 'post' ? r.found.post.mineral : { palette: STONE, seed: 7 }
     },
     [clock, update],
   )

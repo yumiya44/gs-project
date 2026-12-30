@@ -1,6 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { MovePad } from '@/components/move-pad'
 import { cellOf, createGround, disturb, hash, heapAt, isDisturbed, keyOf, settle, LOOSE_TICKS, type Cell, type Ground } from '@/lib/game/ground'
 import { NO_INPUT, R, TICKS_PER_SEC, createMole, inSoil, stepMole, type Input, type Mole } from '@/lib/game/mole'
 import { createNpc, npcInput, type Npc } from '@/lib/game/npc'
@@ -9,17 +10,21 @@ import { drawMineral } from '@/lib/mineral/shape'
 import { moleAt } from '@/lib/mole-sprite'
 import { CAVITY, SKY_LOW, SKY_TOP, SOIL_DARK, SOIL_LIGHT, SOIL_MID, hex, mix, type RGB } from '@/lib/pixel'
 import { START_X } from '@/lib/start'
-import type { Post, SaveData } from '@/lib/storage'
+import type { Mineral, Post, SaveData } from '@/lib/storage'
 
 /* ───────────────────────── 땅 세상 ───────────────────────── */
 
 type Crumb = { x: number; y: number; vx: number; vy: number; life: number; color: number }
+/** 캐낸 것의 겉모습. 솟아오르는 장면에 쓴다 */
+export type Prize = Pick<Mineral, 'palette' | 'seed'>
 export type World = {
   ground: Ground
   /** 0번이 나, 나머지는 예시 */
   moles: Mole[]
   npcs: Npc[]
   crumbs: Crumb[]
+  /** 방금 캐낸 것이 솟아오르는 중이면 그 자리와 지난 시간 */
+  prize: (Prize & { x: number; y: number; age: number }) | null
   /** 화면 한가운데의 자리. follow면 내 두더지를 따라간다 */
   cam: { x: number; y: number; follow: boolean }
 }
@@ -31,6 +36,7 @@ export function createWorld(): World {
     moles: [createMole(START_X), ...homes.map((x, i) => createMole(x, i === 0 ? 0 : Math.PI))],
     npcs: homes.map((x, i) => createNpc(x, (Date.now() + i * 7919) | 0)),
     crumbs: [],
+    prize: null,
     cam: { x: START_X, y: 0, follow: true },
   }
 }
@@ -39,6 +45,9 @@ export function createWorld(): World {
 
 const CELLS_ACROSS = 96 // 화면 가로에 보이는 알갱이 수의 기준
 const SKY_PX = 205 // 땅 위에 있을 때 하늘의 높이(CSS 픽셀)
+const ZOOM_IN = 8 // 한 알의 가장 큰 크기(CSS 픽셀)
+const MOST_CELLS = 960 // 가장 축소했을 때 가로로 보이는 알갱이 수. 폰에서는 한 알이 1픽셀일 때까지
+const fitZoom = (z: number, width: number) => Math.max(1, width / MOST_CELLS, Math.min(ZOOM_IN, z))
 const DIG_TICKS = 16 // 이만큼 파면 한 삽으로 친다
 const FADE_DEPTH = 110 // 이쯤에서 흙이 눈에 띄게 어두워진다
 
@@ -70,7 +79,7 @@ const shades: Int32Array[] = []
 function soilColor(x: number, y: number) {
   const row = (shades[y] ??= Int32Array.from({ length: SHADES }, (_, i) => {
     const n = (i + 0.5) / SHADES
-    return y < 2 ? tint(GRASS[y], (n - 0.5) * 0.15) : tint(rowColor(y), i === 0 ? -0.28 : (n - 0.5) * 0.16)
+    return y < 2 ? tint(GRASS[y], (n - 0.5) * 0.15) : tint(rowColor(y), i === 0 ? -0.14 : (n - 0.5) * 0.1)
   }))
   return row[Math.floor(hash(x, y, 5) * SHADES)]
 }
@@ -109,19 +118,50 @@ function spriteOf(angle: number, frame: number) {
   return sprite
 }
 
+/*
+ * 아무도 건드리지 않은 땅과 하늘. 늘 같은 모습이라 조각으로 한 번만 만들어 두고 베껴 쓴다.
+ * 멀리서 넓게 볼 때 칸마다 색을 다시 구하면 느려진다.
+ */
+const TILE = 64
+const MOST_TILES = 600
+const tiles = new Map<number, Uint32Array>()
+function tileAt(tx: number, ty: number) {
+  const key = keyOf(tx, ty)
+  let tile = tiles.get(key)
+  if (tile) return tile
+  if (tiles.size >= MOST_TILES) tiles.clear()
+  tile = new Uint32Array(TILE * TILE)
+  for (let i = 0; i < tile.length; i++) {
+    const x = tx * TILE + (i % TILE)
+    const y = ty * TILE + Math.floor(i / TILE)
+    if (y >= 0) tile[i] = soilColor(x, y)
+    else if (y === -1 && hash(x, 0, 2) < 0.3) tile[i] = GRASS[0]
+    else if (y < -8 && hash(x, y, 1) < 0.004) tile[i] = STAR
+    else tile[i] = skyColor(-y)
+  }
+  tiles.set(key, tile)
+  return tile
+}
+
 function paint(px: Uint32Array, w: number, h: number, left: number, top: number, world: World) {
   const { ground, moles } = world
-  let i = 0
-  for (let sy = 0; sy < h; sy++) {
-    const y = top + sy
-    for (let sx = 0; sx < w; sx++, i++) {
-      const x = left + sx
-      if (y >= 0) px[i] = soilColor(x, y)
-      else if (y >= -6 && ground.heaps.size > 0 && -y <= heapAt(ground, x)) px[i] = looseColor(x, 3 - y, 1)
-      else if (y === -1 && hash(x, 0, 2) < 0.3) px[i] = GRASS[0]
-      else if (y < -8 && hash(x, y, 1) < 0.008) px[i] = STAR
-      else px[i] = skyColor(-y)
+  for (let ty = Math.floor(top / TILE); ty * TILE < top + h; ty++)
+    for (let tx = Math.floor(left / TILE); tx * TILE < left + w; tx++) {
+      const tile = tileAt(tx, ty)
+      const x0 = Math.max(left, tx * TILE)
+      const x1 = Math.min(left + w, (tx + 1) * TILE)
+      const y1 = Math.min(top + h, (ty + 1) * TILE)
+      for (let y = Math.max(top, ty * TILE); y < y1; y++) {
+        const from = (y - ty * TILE) * TILE - tx * TILE
+        px.set(tile.subarray(from + x0, from + x1), (y - top) * w + x0 - left)
+      }
     }
+
+  // 파고든 자리 위로 솟은 흙
+  for (const x of ground.heaps.keys()) {
+    if (x < left || x >= left + w) continue
+    for (let y = -heapAt(ground, x); y < 0; y++)
+      if (y >= top && y < top + h) px[(y - top) * w + x - left] = looseColor(x, 3 - y, 1)
   }
 
   // 지나간 자리: 몸 바로 뒤는 비어 있고, 메워지면 부슬부슬한 흙이 된다
@@ -158,7 +198,7 @@ function paint(px: Uint32Array, w: number, h: number, left: number, top: number,
 function throwCrumbs(world: World, m: Mole) {
   const cos = Math.cos(m.angle)
   const sin = Math.sin(m.angle)
-  for (let i = 0; i < 2; i++) {
+  {
     const side = Math.random() < 0.5 ? 1 : -1
     const x = m.x + cos * 5 - sin * side * 3.5
     const y = m.y + sin * 5 + cos * side * 3.5
@@ -173,6 +213,59 @@ function throwCrumbs(world: World, m: Mole) {
       color: looseColor(Math.floor(x), Math.max(2, Math.floor(y)), 1),
     })
   }
+}
+
+/** 한 점에서 사방으로 튀는 알갱이 */
+function burst(world: World, x: number, y: number, colors: number[], count: number, power: number) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2
+    const v = (0.3 + Math.random() * 0.7) * power
+    world.crumbs.push({
+      x,
+      y,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v - 0.2,
+      life: 22 + Math.random() * 22,
+      color: colors[i % colors.length],
+    })
+  }
+}
+
+/** 휴대폰을 짧게 울린다. 안 되는 기기에서는 아무 일도 없다 */
+const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
+
+/** 화면에 없는 가장 가까운 광물 쪽을 두더지 곁에서 가리킨다 */
+function drawPointer(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, unit: number, beat: number) {
+  const far = (15 + Math.sin(beat / 9) * 1.2) * unit
+  ctx.fillStyle = '#f2c14e'
+  // 도트로 된 화살촉. 8방향이면 어느 쪽인지 충분히 알 수 있다
+  for (let i = 0; i < 4; i++)
+    for (let side = -i; side <= i; side++) {
+      const along = far - i * unit
+      const px = x + Math.cos(angle) * along - Math.sin(angle) * side * unit
+      const py = y + Math.sin(angle) * along + Math.cos(angle) * side * unit
+      ctx.fillRect(Math.round(px - unit / 2), Math.round(py - unit / 2), Math.ceil(unit), Math.ceil(unit))
+    }
+}
+
+const gems = new Map<string, HTMLCanvasElement>()
+function gemOf({ palette, seed }: Prize) {
+  const key = `${seed}-${palette.join()}`
+  let gem = gems.get(key)
+  if (!gem) {
+    gem = document.createElement('canvas')
+    gem.width = gem.height = 12
+    const ctx = gem.getContext('2d')!
+    drawMineral(palette, seed).forEach((row, y) =>
+      row.forEach((c, x) => {
+        if (!c) return
+        ctx.fillStyle = c
+        ctx.fillRect(x, y, 1, 1)
+      }),
+    )
+    gems.set(key, gem)
+  }
+  return gem
 }
 
 /* ───────────────────────── 땅 화면 ───────────────────────── */
@@ -203,8 +296,8 @@ export function GroundView({
   world: World
   live: RefObject<SaveData>
   clock: () => number
-  /** 무언가 캤으면 true */
-  onShovel: (removed: Cell[], isOpen: IsOpen) => boolean
+  /** 무언가 캤으면 그 겉모습. 결과 창은 솟아오르는 장면 뒤에 부르는 쪽이 연다 */
+  onShovel: (removed: Cell[], isOpen: IsOpen) => Prize | null
   paused: boolean
   guide: string
   onBury: () => void
@@ -215,9 +308,17 @@ export function GroundView({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([])
   const input = useRef<Input>({ ...NO_INPUT })
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null)
+  /** 땅을 누르고 있는 손가락들. 하나면 밀기, 둘이면 확대와 축소 */
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  /** 손가락과 휠이 정한 배율. 화면에는 도트가 고르게 보이는 크기로 맞춰 쓴다 */
+  const zoom = useRef(0)
   const [knob, setKnob] = useState({ x: 0, y: 0 })
-  const [view, setView] = useState<View | null>(null)
+  const [size, setSize] = useState<{ width: number; height: number; dpr: number } | null>(null)
+  const [scale, setScale] = useState(0)
+  const view = useMemo<View | null>(
+    () => (size && scale ? { ...size, scale, w: size.width / scale, h: size.height / scale } : null),
+    [size, scale],
+  )
   const [meVisible, setMeVisible] = useState(true)
   const [toolsOpen, setToolsOpen] = useState(false)
 
@@ -232,13 +333,46 @@ export function GroundView({
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect
       if (!width || !height) return
+      const dpr = Math.min(3, window.devicePixelRatio || 1)
       // 넓은 화면에서는 두더지를 키우는 대신 땅을 더 많이 보여 준다
-      const scale = Math.max(Math.min(5, Math.max(3, Math.round(width / CELLS_ACROSS))), Math.ceil(width / 320))
-      setView({ w: width / scale, h: height / scale, scale, width, height, dpr: Math.min(3, window.devicePixelRatio || 1) })
+      const normal = Math.min(5, Math.max(3, Math.round(width / CELLS_ACROSS)))
+      zoom.current = fitZoom(zoom.current || normal, width)
+      setSize({ width, height, dpr })
+      setScale(Math.max(1, Math.round(zoom.current * dpr)) / dpr)
     })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+
+  /** (x, y)에 보이는 땅을 그 자리에 둔 채 확대하거나 축소한다 */
+  const zoomBy = useCallback(
+    (factor: number, x: number, y: number) => {
+      if (!view) return
+      zoom.current = fitZoom(zoom.current * factor, view.width)
+      const next = Math.max(1, Math.round(zoom.current * view.dpr)) / view.dpr
+      if (next === view.scale) return
+      const { cam } = world
+      if (!cam.follow) {
+        cam.x += (x - view.width / 2) * (1 / view.scale - 1 / next)
+        cam.y += (y - view.height / 2) * (1 / view.scale - 1 / next)
+      }
+      setScale(next)
+    },
+    [view, world],
+  )
+  useEffect(() => {
+    const el = canvasRef.current
+    if (!el || paused) return
+    // React의 onWheel로는 페이지가 함께 확대되는 것을 막을 수 없다
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const step = Math.max(-60, Math.min(60, e.deltaY))
+      zoomBy(Math.exp(-step * (e.ctrlKey ? 0.012 : 0.004)), e.clientX - rect.left, e.clientY - rect.top)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [zoomBy, paused])
 
   // 화면을 그리면서 1/60초씩 규칙을 진행한다. 창이 떠 있으면 멈춘다
   useEffect(() => {
@@ -298,20 +432,38 @@ export function GroundView({
       paint(px, cols, lines, left, top, world)
       landCtx.putImageData(img, 0, 0)
 
+      // 다 굳은 글은 흙 속에서도 비쳐 보인다. 내가 묻은 글은 직접 파서 드러나기 전까지 알려주지 않는다
+      let near: Spot | null = null
+      let nearest = Infinity
+      let anyOnScreen = false
+      const glows: { x: number; y: number; color: string; strong: number }[] = []
       for (const p of posts) {
         const spot = spots.get(p.id)
         if (!spot || p.dugAt !== null || now < p.hardenAt) continue
+        const away = Math.hypot(spot.x + 3 - me.x, spot.y + 3 - me.y)
+        if (!p.mine && away < nearest) {
+          nearest = away
+          near = spot
+        }
         if (spot.x + 6 < left || spot.x > left + cols || spot.y + 6 < top || spot.y > top + lines) continue
-        if (exposure(isOpen, spot) === 0) continue
+        const open = exposure(isOpen, spot)
+        if (p.mine && open === 0) continue
+        if (!p.mine) anyOnScreen = true
+        const strong = Math.max(0.55, Math.min(1, 1.25 - away / 90))
         drawMineral(p.mineral.palette, p.mineral.seed, 6).forEach((row, dy) =>
           row.forEach((color, dx) => {
-            if (!color || !isOpen(spot.x + dx, spot.y + dy)) return
+            if (!color) return
+            const bare = isOpen(spot.x + dx, spot.y + dy)
+            if (p.mine && !bare) return
+            landCtx.globalAlpha = bare ? 1 : strong
             landCtx.fillStyle = color
             landCtx.fillRect(spot.x + dx - left, spot.y + dy - top, 1, 1)
           }),
         )
+        landCtx.globalAlpha = 1
+        if (p.mine) continue
+        glows.push({ x: spot.x + 3, y: spot.y + 3, color: p.mineral.palette[3], strong })
       }
-
       for (const c of world.crumbs) {
         landCtx.fillStyle = cssOf(c.color)
         landCtx.fillRect(Math.floor(c.x) - left, Math.floor(c.y) - top, 1, 1)
@@ -321,18 +473,51 @@ export function GroundView({
       ctx.imageSmoothingEnabled = false
       ctx.drawImage(land, (left - viewLeft) * unit, (top - viewTop) * unit, cols * unit, lines * unit)
 
+      for (const g of glows) {
+        const gx = (g.x - viewLeft) * unit
+        const gy = (g.y - viewTop) * unit
+        const r = 9 * unit
+        const light = ctx.createRadialGradient(gx, gy, unit * 2, gx, gy, r)
+        light.addColorStop(0, `${g.color}38`)
+        light.addColorStop(1, `${g.color}00`)
+        ctx.globalAlpha = g.strong
+        ctx.fillStyle = light
+        ctx.fillRect(gx - r, gy - r, r * 2, r * 2)
+      }
+      ctx.globalAlpha = 1
+
       let visible = false
       for (let i = moles.length - 1; i >= 0; i--) {
         const m = moles[i]
         const sx = between(before.moles[i].x, m.x) - viewLeft
         const sy = between(before.moles[i].y, m.y) - viewTop
         const label = labelRefs.current[i]
-        if (label) label.style.transform = `translate(${sx * scale}px, ${(sy - 8) * scale}px) translate(-50%, -100%)`
+        if (label) {
+          label.style.transform = `translate(${sx * scale}px, ${(sy - 8) * scale}px) translate(-50%, -100%)`
+          // 솟아오르는 광물을 가리지 않게 한다
+          label.style.opacity = i === 0 && world.prize ? '0' : ''
+        }
         if (i === 0) visible = sx > -4 && sx < w + 4 && sy > -4 && sy < h + 4
         if (sx < -10 || sx > w + 10 || sy < -10 || sy > h + 10) continue
         const sprite = spriteOf(m.angle, m.moving ? Math.floor(ground.tick / 7) : 0)
         const size = sprite.width * unit
         ctx.drawImage(sprite, sx * unit - size / 2, sy * unit - size / 2, size, size)
+        if (i === 0 && near && !anyOnScreen && !world.prize)
+          drawPointer(ctx, sx * unit, sy * unit, Math.atan2(near.y + 3 - m.y, near.x + 3 - m.x), unit, ground.tick)
+      }
+
+      const { prize } = world
+      if (prize) {
+        // 빙글 튀어 오르며 커진다
+        const k = Math.min(1, prize.age / 26)
+        const ease = 1 - (1 - k) ** 3
+        const gx = (prize.x - viewLeft) * unit
+        const gy = (prize.y - viewTop - ease * 24) * unit
+        const gemSize = 12 * unit * (0.5 + ease * 1.3)
+        ctx.save()
+        ctx.translate(gx, gy)
+        ctx.drawImage(gemOf(prize), -gemSize / 2, -gemSize / 2, gemSize, gemSize)
+        ctx.restore()
       }
 
       if (visible !== shown) {
@@ -347,17 +532,27 @@ export function GroundView({
       ground.tick++
       const { posts, now } = locate()
       const minerals = posts.filter((p) => p.dugAt === null).map((p) => spots.get(p.id)!)
-      let found = false
+      // 캐낸 것이 솟아오르는 동안에는 잠깐 멈춰서 바라본다
+      if (world.prize) world.prize.age++
       moles.forEach((m, i) => {
-        stepMole(m, i === 0 ? input.current : npcInput(npcs[i - 1], m, minerals))
+        const wish = i > 0 ? npcInput(npcs[i - 1], m, minerals) : world.prize ? NO_INPUT : input.current
+        const ahead = 7
+        const loose = isOpen(Math.floor(m.x + Math.cos(m.angle) * ahead), Math.floor(m.y + Math.sin(m.angle) * ahead))
+        stepMole(m, wish, loose)
         const fresh = disturb(ground, m)
         if (m.moving && inSoil(m)) throwCrumbs(world, m)
         if (i !== 0 || !m.moving || !inSoil(m)) return
         for (const c of fresh) dug.push(c)
         if (++digTicks < DIG_TICKS) return
         digTicks = 0
-        if (dug.length > 0) found = onShovel(dug, isOpen)
+        const prize = dug.length > 0 ? onShovel(dug, isOpen) : null
         dug = []
+        if (!prize) return
+        const x = m.x + Math.cos(m.angle) * 6
+        const y = m.y + Math.sin(m.angle) * 6
+        world.prize = { palette: prize.palette, seed: prize.seed, x, y, age: 0 }
+        burst(world, x, y, prize.palette.slice(1).map((c) => pack(hex(c))), 12, 1)
+        buzz([25, 40, 45])
       })
       if (me.moving) cam.follow = true
       if (cam.follow) follow(0.12)
@@ -371,9 +566,10 @@ export function GroundView({
       }
       world.crumbs = world.crumbs.filter((c) => c.life > 0)
       if (ground.tick % 120 === 0) settle(ground)
-      return found
     }
 
+    // 결과 창이 떴으면 솟아오르는 장면은 끝났다
+    if (paused) world.prize = null
     draw()
     if (paused) return
     let last = performance.now()
@@ -381,14 +577,12 @@ export function GroundView({
     let frame = requestAnimationFrame(function loop(now) {
       owed += Math.min(100, Math.max(0, now - last))
       last = now
-      let found = false
-      while (!found && owed >= 1000 / TICKS_PER_SEC) {
-        found = tick()
+      while (owed >= 1000 / TICKS_PER_SEC) {
+        tick()
         owed -= 1000 / TICKS_PER_SEC
       }
-      draw(found ? 1 : Math.min(1, owed / (1000 / TICKS_PER_SEC)))
-      // 무언가 캐면 결과 창이 뜨면서 이 효과가 다시 시작된다
-      if (!found) frame = requestAnimationFrame(loop)
+      draw(Math.min(1, owed / (1000 / TICKS_PER_SEC)))
+      frame = requestAnimationFrame(loop)
     })
     return () => cancelAnimationFrame(frame)
   }, [world, live, clock, onShovel, paused, view, move])
@@ -439,28 +633,34 @@ export function GroundView({
         width={Math.round((view?.width ?? 1) * (view?.dpr ?? 1))}
         height={Math.round((view?.height ?? 1) * (view?.dpr ?? 1))}
         role="img"
-        aria-label="도트로 된 땅의 단면. 두더지 세 마리가 흙을 파고 다닌다. 밀면 땅을 둘러볼 수 있다."
+        aria-label="도트로 된 땅의 단면. 두더지 세 마리가 흙을 파고 다닌다. 밀면 땅을 둘러보고, 두 손가락이나 휠로 확대하고 축소할 수 있다."
         className="absolute inset-0 block size-full cursor-grab touch-none active:cursor-grabbing"
         onPointerDown={(e) => {
-          if (drag.current) return
-          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          if (fingers.current.size >= 2) return
+          fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
-          const d = drag.current
-          if (!d || d.id !== e.pointerId || !view) return
-          world.cam.follow = false
-          world.cam.x -= (e.clientX - d.x) / view.scale
-          world.cam.y -= (e.clientY - d.y) / view.scale
-          d.x = e.clientX
-          d.y = e.clientY
+          const finger = fingers.current.get(e.pointerId)
+          if (!finger || !view) return
+          const other = [...fingers.current].find(([id]) => id !== e.pointerId)?.[1]
+          const { cam } = world
+          if (other) {
+            const rect = e.currentTarget.getBoundingClientRect()
+            const was = Math.hypot(finger.x - other.x, finger.y - other.y)
+            const is = Math.hypot(e.clientX - other.x, e.clientY - other.y)
+            if (was > 10 && is > 10)
+              zoomBy(is / was, (e.clientX + other.x) / 2 - rect.left, (e.clientY + other.y) / 2 - rect.top)
+          } else {
+            cam.follow = false
+            cam.x -= (e.clientX - finger.x) / view.scale
+            cam.y -= (e.clientY - finger.y) / view.scale
+          }
+          finger.x = e.clientX
+          finger.y = e.clientY
         }}
-        onPointerUp={(e) => {
-          if (drag.current?.id === e.pointerId) drag.current = null
-        }}
-        onPointerCancel={(e) => {
-          if (drag.current?.id === e.pointerId) drag.current = null
-        }}
+        onPointerUp={(e) => fingers.current.delete(e.pointerId)}
+        onPointerCancel={(e) => fingers.current.delete(e.pointerId)}
       />
       {world.moles.map((_, i) => (
         <span
@@ -476,12 +676,14 @@ export function GroundView({
         </span>
       ))}
 
-      <p
-        className="pointer-events-none absolute inset-x-6 top-16 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 text-center text-xs leading-relaxed text-foreground text-pretty"
-        aria-live="polite"
-      >
-        {guide}
-      </p>
+      {guide && (
+        <p
+          className="pointer-events-none absolute inset-x-6 top-16 z-10 mx-auto w-fit rounded-lg bg-background/70 px-3 py-1.5 text-center text-xs leading-relaxed text-foreground text-pretty"
+          aria-live="polite"
+        >
+          {guide}
+        </p>
+      )}
 
       <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex items-end justify-between *:pointer-events-auto">
         {meVisible ? (
@@ -543,48 +745,6 @@ export function GroundView({
           </button>
         </div>
       </div>
-    </div>
-  )
-}
-
-function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMove: (x: number, y: number) => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const dragging = useRef(false)
-  const REACH = 30
-
-  const update = (e: React.PointerEvent) => {
-    const rect = ref.current?.getBoundingClientRect()
-    if (!rect) return
-    const dx = (e.clientX - (rect.left + rect.width / 2)) / REACH
-    const dy = (e.clientY - (rect.top + rect.height / 2)) / REACH
-    const len = Math.max(1, Math.hypot(dx, dy))
-    onMove(dx / len, dy / len)
-  }
-  const release = () => {
-    dragging.current = false
-    onMove(0, 0)
-  }
-
-  return (
-    <div
-      ref={ref}
-      role="group"
-      aria-label="이동하기"
-      className="relative flex size-28 touch-none items-center justify-center rounded-full border border-foreground/25 bg-background/55"
-      onPointerDown={(e) => {
-        dragging.current = true
-        e.currentTarget.setPointerCapture(e.pointerId)
-        update(e)
-      }}
-      onPointerMove={(e) => dragging.current && update(e)}
-      onPointerUp={release}
-      onPointerCancel={release}
-    >
-      <span
-        aria-hidden="true"
-        className="size-12 rounded-full border border-foreground/30 bg-primary/90"
-        style={{ transform: `translate(${knob.x * REACH}px, ${knob.y * REACH}px)` }}
-      />
     </div>
   )
 }

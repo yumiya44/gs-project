@@ -53,7 +53,9 @@ export type SaveData = {
 }
 
 const KEY = 'burygo'
-const VERSION = 2
+const VERSION = 3
+/** 땅의 가로가 절반이던 때의 저장. 불러올 때 가로 자리를 두 배로 벌린다 */
+const NARROW_VERSION = 2
 
 /** 감은 시간을 더한 현재 시각 */
 export const currentTime = (skippedMs: number) => Date.now() + skippedMs
@@ -98,7 +100,7 @@ const isPost = shape({
   mine: bool,
 })
 const isSaveData = shape({
-  version: oneOf(VERSION),
+  version: oneOf(VERSION, NARROW_VERSION),
   posts: list(isPost),
   digLog: shape({ shovels: count }),
   notis: list(shape({ id: str, postId: str, kind: oneOf('dug', 'reply'), at: num, read: bool, example: bool })),
@@ -113,7 +115,8 @@ export function loadGame(): SaveData | null {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (!isSaveData(data)) return null
-    const { posts, digLog, notis, hiddenIds, skippedMs } = data as SaveData
+    const { version, digLog, notis, hiddenIds, skippedMs, ...rest } = data as SaveData & { version: number }
+    const posts = version === NARROW_VERSION ? rest.posts.map((p) => ({ ...p, x: p.x * 2 })) : rest.posts
     return { posts, digLog: { shovels: digLog.shovels }, notis, hiddenIds, skippedMs }
   } catch {
     return null

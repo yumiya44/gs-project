@@ -7,6 +7,7 @@ import { SIZE, type Spot } from './treasure.ts'
 
 const ROAM_X = 55 // 처음 자리에서 좌우로 다니는 범위
 const ROAM_Y = 60 // 파고 내려가는 깊이
+const PACE = 0.45 // 나보다 느긋하게 다닌다
 const KEEP_AWAY = 20 // 글에서 이만큼 안으로 들어오면 비킨다
 
 export type Npc = {
@@ -43,7 +44,9 @@ export function npcInput(npc: Npc, m: Mole, minerals: readonly Spot[]): Input {
   const dx = target.x - m.x
   const dy = target.y - m.y
   const left = Math.hypot(dx, dy)
-  if (left < 4 || npc.ticks <= 0) {
+  // 땅 위로 가는 길이면 몸이 다 나온 뒤에야 도착한 것이다
+  const arrived = target.y === SURFACE_Y ? !inSoil(m) && Math.abs(dx) < 4 : left < 4
+  if (arrived || npc.ticks <= 0) {
     npc.target = null
     npc.ticks = 40 + Math.floor(rand(npc) * 120)
     return NO_INPUT
@@ -61,5 +64,5 @@ export function npcInput(npc: Npc, m: Mole, minerals: readonly Spot[]): Input {
       y += (ay / d) * push
     }
   const len = Math.hypot(x, y)
-  return len < 0.05 ? NO_INPUT : { x: x / len, y: y / len }
+  return len < 0.05 ? NO_INPUT : { x: (x / len) * PACE, y: (y / len) * PACE }
 }

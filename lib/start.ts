@@ -7,14 +7,14 @@ import { hardenMs } from './game/treasure.ts'
 import { DAY, HOUR, type Palette, type Post, type SaveData } from './storage.ts'
 
 /** 내 두더지가 처음 서는 자리 */
-export const START_X = 70
+export const START_X = 140
 
 /*
  * 캘 수 있는 글의 가로 자리. 얕은 글부터 차례대로다.
- * 무작위로 파는 사람을 돌려 보고, 첫날 글을 거의 만나면서 질문 돌도 절반쯤 나오는 배치를 골랐다.
+ * 폰 한 화면에 광물이 대여섯 개만 보이게 넓게 벌려 두었다.
  */
-export const DIGGABLE_X = [24, 51, 79, 107, 44, 65, 93, 127, 100, 134, 58, 86, 38, 72, 10, 113, 120, 31, 3, 17]
-const HARDENING_X = [6, 126, 18, 138]
+export const DIGGABLE_X = [48, 102, 158, 214, 88, 130, 186, 254, 200, 268, 116, 172, 76, 144, 20, 226, 240, 62, 6, 34]
+const HARDENING_X = [12, 252, 36, 276]
 
 function toPost(p: ExamplePost, x: number, now: number, dugAt: number | null): Post {
   const buriedAt = now - p.daysAgo * DAY

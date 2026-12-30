@@ -9,8 +9,8 @@ import type { Cell } from './ground.ts'
 export const HOUR = 60 * 60 * 1000
 export const DAY = 24 * HOUR
 export const SIZE = 6 // 묻힌 광물의 가로세로 알갱이 수
-const LAND_W = 144 // 글을 묻는 가로 범위. 땅은 끝이 없지만 글은 처음 자리 근처에 둔다
-const MAX_DEPTH = 154 // 아무리 오래된 글도 이보다 깊이 내려가지 않는다
+const LAND_W = 288 // 글을 묻는 가로 범위. 땅은 끝이 없지만 글은 처음 자리 근처에 둔다
+const MAX_DEPTH = 250 // 아무리 오래된 글도 이보다 깊이 내려가지 않는다
 const REACH = 10 // 다 드러난 광물은 이만큼 가까이를 파도 캔다
 const STONE_MIN = 70 // 이만큼 파면 그때부터 조금씩 질문 돌이 나올 수 있다. 쉬지 않고 파면 약 20초
 const STONE_MAX = 80 // 이만큼 파면 반드시 나온다
