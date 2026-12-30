@@ -25,3 +25,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# 참고용 외부 자료. 공개 저장소에 올리지 않는다
+/참고디자인.md
