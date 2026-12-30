@@ -25,6 +25,15 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  /* 글씨 크기마다 줄 높이는 하나다. 화면에서 따로 적지 않는다 */
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 26px;
+  --text-lg: 18px;
+  --text-lg--line-height: 24px;
   --radius-sm: 8px;
   --radius-md: 8px;
   --radius-lg: 8px;
@@ -69,30 +78,84 @@
   --level-10: #df443b;
 }
 
+/*
+ * 도트 상자. 모서리가 둥근 대신 계단처럼 깎인다.
+ * --fill 안쪽 색, --line 테두리 색(없으면 안쪽 색), --dot 도트 하나의 크기, --drop 아래쪽 두께
+ */
+@property --fill {
+  syntax: '*';
+  inherits: false;
+}
+@property --line {
+  syntax: '*';
+  inherits: false;
+}
+@property --dot {
+  syntax: '*';
+  inherits: false;
+}
+@property --drop {
+  syntax: '*';
+  inherits: false;
+}
+@utility pixel {
+  --d: var(--dot, 2px);
+  --in: linear-gradient(var(--fill), var(--fill));
+  --out: linear-gradient(var(--line, var(--fill)), var(--line, var(--fill)));
+  background:
+    var(--in) calc(2 * var(--d)) var(--d) / calc(100% - 4 * var(--d)) calc(100% - 2 * var(--d) - var(--drop, 0px)) no-repeat,
+    var(--in) var(--d) calc(2 * var(--d)) / calc(100% - 2 * var(--d)) calc(100% - 4 * var(--d) - var(--drop, 0px)) no-repeat,
+    var(--out) calc(2 * var(--d)) 0 / calc(100% - 4 * var(--d)) 100% no-repeat,
+    var(--out) var(--d) var(--d) / calc(100% - 2 * var(--d)) calc(100% - 2 * var(--d)) no-repeat,
+    var(--out) 0 calc(2 * var(--d)) / 100% calc(100% - 4 * var(--d)) no-repeat;
+}
+
 /* 가장 중요한 버튼 */
 @utility lantern {
-  background: var(--primary);
+  @apply pixel;
+  --fill: var(--primary);
+  --line: var(--primary-shade);
+  --drop: 2px;
   color: var(--primary-foreground);
-  box-shadow: 0 3px 0 0 var(--primary-shade);
   transition:
     transform 0.1s,
-    box-shadow 0.1s,
     opacity 0.15s;
   &:active:not(:disabled) {
     transform: translateY(2px);
-    box-shadow: 0 1px 0 0 var(--primary-shade);
+    --drop: 0px;
   }
   &:disabled {
     opacity: 0.4;
   }
 }
 
-/* 땅 위에 떠 있는 판과 말풍선 */
+/* 땅 위에 떠 있는 판과 말풍선. 그림자도 번지지 않는다 */
 @utility floating {
-  background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-2xl);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  @apply pixel;
+  --fill: var(--popover);
+  --line: var(--border);
+  --dot: 3px;
+  /* 스크롤되는 글이 테두리를 덮지 않게 자리를 비워 둔다 */
+  border: 3px solid transparent;
+  background-origin: border-box;
+  border-radius: 6px;
+  box-shadow: 0 6px 0 0 rgb(0 0 0 / 0.3);
+}
+
+/* 말풍선 꼬리. 도트로 된 마름모 */
+@utility pixel-tail {
+  --in: linear-gradient(var(--border), var(--border));
+  background:
+    var(--in) 8px 0 / 4px 100% no-repeat,
+    var(--in) 4px 4px / 12px 12px no-repeat,
+    var(--in) 0 8px / 100% 4px no-repeat;
+}
+/* 삽 버튼 아래의 화살표 */
+@utility pixel-arrow {
+  --in: linear-gradient(var(--primary-shade), var(--primary-shade));
+  background:
+    var(--in) 0 0 / 100% 4px no-repeat,
+    var(--in) 4px 0 / 4px 100% no-repeat;
 }
 
 @layer base {
@@ -114,25 +177,24 @@
   height: 44px;
   cursor: pointer;
   background:
-    radial-gradient(circle, rgb(28 19 12 / 0.55) 2px, transparent 2.5px) 0 center / 10% 100% repeat-x,
-    linear-gradient(to right, var(--level-1), var(--level-4), var(--level-7), var(--level-10)) center / 100% 10px no-repeat;
-  border-radius: 8px;
+    linear-gradient(
+        to right,
+        var(--level-1) 10%, var(--level-2) 10% 20%, var(--level-3) 20% 30%, var(--level-4) 30% 40%, var(--level-5) 40% 50%,
+        var(--level-6) 50% 60%, var(--level-7) 60% 70%, var(--level-8) 70% 80%, var(--level-9) 80% 90%, var(--level-10) 90%
+      ) center / 100% 12px no-repeat;
 }
 .step-slider::-webkit-slider-thumb {
   appearance: none;
   width: 10%;
   height: 28px;
-  border-radius: 8px;
-  background: var(--primary);
-  box-shadow: 0 3px 0 0 var(--primary-shade);
+  @apply lantern;
 }
 .step-slider::-moz-range-thumb {
   width: 10%;
   height: 26px;
   border: 0;
-  border-radius: 8px;
-  background: var(--primary);
-  box-shadow: 0 3px 0 0 var(--primary-shade);
+  border-radius: 0;
+  @apply lantern;
 }
 .step-slider:focus-visible {
   outline: 2px solid var(--ring);

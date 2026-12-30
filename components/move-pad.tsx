@@ -31,6 +31,18 @@ const RING = (() => {
   return cells
 })()
 
+/** 가운데 손잡이. 위는 밝고 아래는 어두운 나무 */
+const KNOB = (() => {
+  const cells: { x: number; y: number; color: string }[] = []
+  for (let y = 0; y < 16; y++)
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5)
+      if (d >= 8) continue
+      cells.push({ x, y, color: d >= 6.6 ? (y > 9 ? '#2a1b12' : '#4a3325') : d >= 5.6 && y < 6 ? '#a8764c' : '#7d5436' })
+    }
+  return cells
+})()
+
 const ARROWS = [0, 90, 180, 270]
 
 export function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMove: (x: number, y: number) => void }) {
@@ -97,12 +109,17 @@ export function MovePad({ knob, onMove }: { knob: { x: number; y: number }; onMo
       </svg>
       <span
         aria-hidden="true"
-        className={`relative flex size-16 items-center justify-center rounded-full border-4 border-[#4a3325] bg-[#7d5436] shadow-[inset_0_3px_0_0_#a8764c,0_4px_0_0_#2a1b12] ${
+        className={`relative flex size-16 items-center justify-center ${
           active ? '' : 'transition-transform duration-150'
         }`}
         style={{ transform: `translate(${knob.x * REACH}px, ${knob.y * REACH}px) scale(${active ? 0.95 : 1})` }}
       >
-        <svg width={39} height={33} viewBox="0 0 13 11" shapeRendering="crispEdges">
+        <svg viewBox="0 0 16 16" shapeRendering="crispEdges" className="absolute inset-0 size-full">
+          {KNOB.map(({ x, y, color }) => (
+            <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={color} />
+          ))}
+        </svg>
+        <svg width={39} height={33} viewBox="0 0 13 11" shapeRendering="crispEdges" className="relative">
           {PAW.flatMap((row, y) =>
             [...row].map(
               (ch, x) => PAW_COLOR[ch] && <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={PAW_COLOR[ch]} />,

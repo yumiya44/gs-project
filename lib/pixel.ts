@@ -14,6 +14,11 @@ export function shade(c: RGB, f: number): RGB {
   return f >= 0 ? mix(c, [255, 255, 255], f) : mix(c, [0, 0, 0], -f)
 }
 
+/** 랜턴 노랑. app/globals.css의 --primary와 같은 색이다 */
+export const LANTERN = '#f2c14e'
+export const STAR_COLOR = hex('#e8e4ff')
+/** 땅의 양 끝 너머의 암벽 */
+export const WALL_COLOR = hex('#1c181d')
 export const SKY_TOP = hex('#12152b')
 export const SKY_LOW = hex('#4a3358')
 export const SOIL_LIGHT = hex('#c9935f')

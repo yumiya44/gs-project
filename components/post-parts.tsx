@@ -4,6 +4,10 @@ import { DAY, HOUR, type Mineral } from '@/lib/storage'
 
 /* 글을 보여주는 곳마다 함께 쓰는 조각 */
 
+/** 쓰는 칸. 고르면 테두리가 랜턴 색이 된다 */
+export const FIELD =
+  'pixel w-full px-3 py-[9px] [--fill:var(--background)] [--line:var(--input)] text-base text-foreground placeholder:text-muted-foreground focus:[--line:var(--primary)] focus:outline-none'
+
 export function PixelMineral({ mineral, size = 48 }: { mineral: Mineral; size?: number }) {
   const { palette, seed } = mineral
   const grid = useMemo(() => drawMineral(palette, seed), [palette, seed])
@@ -18,7 +22,7 @@ export function PixelMineral({ mineral, size = 48 }: { mineral: Mineral; size?: 
 
 export function ExampleBadge({ label = '예시' }: { label?: string }) {
   return (
-    <span className="inline-flex items-center shrink-0 rounded-lg bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+    <span className="inline-flex items-center pixel shrink-0 px-2 py-0.5 font-pixel text-xs [--fill:var(--secondary)] text-muted-foreground">
       {label}
     </span>
   )

@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { MessageCircle, SendHorizontal, X } from 'lucide-react'
+import { ChatIcon, CloseIcon, SendIcon } from '@/components/icons'
 import { PixelIcon } from '@/components/pixel-icon'
-import { ExampleBadge, LevelBars, PixelMineral, buriedLabel } from '@/components/post-parts'
+import { ExampleBadge, FIELD, LevelBars, PixelMineral, buriedLabel } from '@/components/post-parts'
 import { convertText } from '@/lib/gemini/client'
 import { SAMPLE_MINERALS } from '@/lib/mineral/samples'
 import type { Mineral, Palette, Post } from '@/lib/storage'
@@ -11,9 +11,7 @@ import type { Mineral, Palette, Post } from '@/lib/storage'
 /* 땅 위에 뜨는 말풍선들. 자리는 GroundView가 정하고, --room은 말풍선이 쓸 수 있는 높이다 */
 
 const CARD = 'max-h-[var(--room)] min-w-0 flex-1 overflow-y-auto floating p-4'
-const ROUND = 'flex size-12 shrink-0 items-center justify-center rounded-full lantern'
-const FIELD =
-  'w-full rounded-xl border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none'
+const ROUND = 'flex size-12 shrink-0 items-center justify-center lantern'
 
 export const SHOVEL = [
   '....kkkkk....',
@@ -56,16 +54,16 @@ export function PostBubble({
           <h2 className="font-pixel text-sm text-foreground">{post.mineral.name}</h2>
           {post.example && <ExampleBadge />}
           {post.mine && <ExampleBadge label="내가 묻은 글" />}
-          <button type="button" onClick={onReport} className="-my-3.5 ml-auto shrink-0 py-3.5 pl-3 text-xs text-muted-foreground">
+          <button type="button" onClick={onReport} className="-my-3.5 ml-auto shrink-0 py-3.5 pl-3 font-pixel text-xs text-muted-foreground">
             신고
           </button>
         </div>
-        <p className="mt-1.5 whitespace-pre-wrap text-pretty break-words text-base leading-relaxed">{post.text}</p>
+        <p className="mt-2 whitespace-pre-wrap text-pretty break-words text-base">{post.text}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           {post.author} · <LevelBars level={post.level} /> · {buriedLabel(now - post.buriedAt)}
         </p>
         {post.replies.map((r) => (
-          <p key={r.id} className="mt-1.5 flex gap-1.5 text-sm leading-relaxed text-muted-foreground">
+          <p key={r.id} className="mt-2 flex gap-2 text-sm text-muted-foreground">
             <span aria-hidden="true">↳</span>
             <span className="min-w-0 break-words">{r.text}</span>
           </p>
@@ -79,17 +77,17 @@ export function PostBubble({
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && send()}
             placeholder="한마디 남겨 주세요"
-            className={`${FIELD} mt-2.5`}
+            className={`${FIELD} mt-3`}
           />
         )}
       </div>
       {open ? (
         <button type="button" aria-label="댓글 보내기" title="댓글 보내기" disabled={!text.trim()} onClick={send} className={ROUND}>
-          <SendHorizontal className="size-5" />
+          <SendIcon />
         </button>
       ) : (
         <button type="button" aria-label="댓글 달기" title="댓글 달기" onClick={() => setOpen(true)} className={ROUND}>
-          <MessageCircle className="size-5" />
+          <ChatIcon />
         </button>
       )}
     </div>
@@ -103,7 +101,7 @@ export function StoneBubble({ question, onAsk }: { question: string; onAsk: () =
     <div className="flex items-end gap-2" role="group" aria-label="질문 돌">
       <div className={CARD}>
         <h2 className="font-pixel text-sm text-muted-foreground">질문 돌</h2>
-        <p className="mt-1 text-pretty text-base font-medium leading-relaxed">{question}</p>
+        <p className="mt-1 text-pretty text-base font-medium">{question}</p>
       </div>
       <button type="button" aria-label="이 질문으로 묻기" title="이 질문으로 묻기" onClick={onAsk} className={ROUND}>
         <PixelIcon rows={SHOVEL} colors={SHOVEL_COLOR} dot={2.2} />
@@ -165,7 +163,7 @@ export function BuryBubble({
           <PixelMineral mineral={mineral} size={52} />
           <div className="min-w-0">
             <h2 className="font-pixel text-sm text-foreground">{mineral.name}</h2>
-            <p className="text-sm leading-snug text-muted-foreground">{mineral.desc}</p>
+            <p className="text-sm text-muted-foreground">{mineral.desc}</p>
           </div>
         </div>
         <div>
@@ -175,14 +173,14 @@ export function BuryBubble({
             maxLength={500}
             onChange={(e) => setMasked(e.target.value)}
             rows={4}
-            className={`${FIELD} block resize-none leading-relaxed`}
+            className={`${FIELD} block resize-none`}
           />
           <p className={`mt-1 text-xs ${failed ? 'font-bold text-destructive' : 'text-muted-foreground'}`} role="status">
             {failed ? '이름을 자동으로 못 가렸어요. 직접 확인해 주세요' : '가려지지 않은 이름이 있으면 고쳐 주세요'}
           </p>
         </div>
         <div className="flex items-center justify-between">
-          <button type="button" onClick={() => setChecking(false)} className="h-11 rounded-xl px-3 text-sm text-muted-foreground">
+          <button type="button" onClick={() => setChecking(false)} className="h-11 px-3 font-pixel text-sm text-muted-foreground">
             뒤로
           </button>
           <button
@@ -191,7 +189,7 @@ export function BuryBubble({
             title="묻기"
             disabled={!masked.trim()}
             onClick={() => onBury({ text: masked, author: name.trim() || '익명', level, mineral })}
-            className="lantern flex h-14 w-20 items-center justify-center rounded-xl"
+            className="lantern flex h-14 w-20 items-center justify-center"
           >
             <PixelIcon rows={SHOVEL} colors={SHOVEL_COLOR} dot={2.75} />
           </button>
@@ -200,8 +198,8 @@ export function BuryBubble({
     )
 
   return (
-    <div className={`${CARD} flex flex-col gap-2.5`} role="group" aria-label="묻을 글 쓰기">
-      {question && <p className="pr-8 text-sm font-medium leading-snug text-foreground">{question}</p>}
+    <div className={`${CARD} flex flex-col gap-3`} role="group" aria-label="묻을 글 쓰기">
+      {question && <p className="pr-8 text-sm font-medium text-foreground">{question}</p>}
       <div className="flex items-center gap-1">
         <input
           aria-label="이름"
@@ -218,7 +216,7 @@ export function BuryBubble({
           onClick={onClose}
           className="-mr-1.5 flex size-11 shrink-0 items-center justify-center text-muted-foreground"
         >
-          <X className="size-5" />
+          <CloseIcon />
         </button>
       </div>
       <textarea
@@ -229,7 +227,7 @@ export function BuryBubble({
         onChange={(e) => setDraft({ ...draft, text: e.target.value })}
         placeholder="창피했던 일을 적어 주세요"
         rows={3}
-        className={`${FIELD} block shrink-0 resize-none leading-relaxed`}
+        className={`${FIELD} block shrink-0 resize-none`}
       />
       <div>
         <p className="flex justify-between text-sm">
@@ -251,7 +249,7 @@ export function BuryBubble({
           className="step-slider mt-1"
         />
       </div>
-      <p className="text-xs leading-snug text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         글은 이 브라우저에만 저장돼요. 이름을 가리고 광물로 바꾸려고 Google Gemini 무료판으로 보내요. 구글이 서비스 개선에
         쓰거나 사람이 볼 수 있으니 실명과 개인정보는 빼 주세요. 만 18세 이상만 쓸 수 있어요.
       </p>
@@ -259,7 +257,7 @@ export function BuryBubble({
         type="button"
         disabled={!text.trim() || loading}
         onClick={next}
-        className="lantern mb-0.5 h-11 shrink-0 rounded-xl text-sm font-bold"
+        className="lantern mb-1 h-11 shrink-0 font-pixel text-sm font-bold"
       >
         {loading ? '광물로 바꾸는 중…' : '다음'}
       </button>

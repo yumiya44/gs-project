@@ -1,8 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Clock } from 'lucide-react'
 import { SHOVEL, SHOVEL_COLOR } from '@/components/bubbles'
+import { ClockIcon } from '@/components/icons'
 import { MovePad } from '@/components/move-pad'
 import { PixelIcon } from '@/components/pixel-icon'
 import { cellOf, createGround, disturb, hash, heapAt, isDisturbed, keyOf, settle, LOOSE_TICKS, type Cell, type Ground } from '@/lib/game/ground'
@@ -11,7 +11,7 @@ import { createNpc, npcInput, type Npc } from '@/lib/game/npc'
 import { exposure, spotsOf, type IsOpen, type Spot } from '@/lib/game/treasure'
 import { drawMineral } from '@/lib/mineral/shape'
 import { moleWithEdge } from '@/lib/mole-sprite'
-import { CAVITY, GRASS_COLORS, SKY_LOW, SKY_TOP, SOIL_DARK, SOIL_LIGHT, SOIL_MID, hex, mix, type RGB } from '@/lib/pixel'
+import { CAVITY, GRASS_COLORS, LANTERN, SKY_LOW, SKY_TOP, SOIL_DARK, SOIL_LIGHT, SOIL_MID, STAR_COLOR, WALL_COLOR, hex, mix, type RGB } from '@/lib/pixel'
 import { START_X } from '@/lib/start'
 import type { Mineral, Post, SaveData } from '@/lib/storage'
 
@@ -80,8 +80,8 @@ const cssOf = (c: number) => `rgb(${c & 255} ${(c >> 8) & 255} ${(c >> 16) & 255
 
 const GRASS = GRASS_COLORS.map(pack)
 const HOLLOW = pack(CAVITY)
-const WALL = pack(hex('#1c181d')) // 땅의 양 끝 너머의 암벽
-const STAR = pack(hex('#e8e4ff'))
+const WALL = pack(WALL_COLOR)
+const STAR = pack(STAR_COLOR)
 
 /** 깊이마다의 흙 색. 아래로 끝이 없으니 필요할 때 만들어 둔다 */
 const rows: number[] = []
@@ -153,12 +153,12 @@ const TITLE = [
 ]
 const TITLE_GAP = 2
 const TITLE_TOP = -38
-const TITLE_COLOR = pack(hex('#f2c14e'))
+const TITLE_COLOR = pack(hex(LANTERN))
 const titleCells = new Set<number>()
 {
   const width = TITLE.reduce((sum, g) => sum + g[0].length * 2 + TITLE_GAP, -TITLE_GAP)
   // 폰에서 오른쪽 위 버튼에 가리지 않게 왼쪽으로 조금 옮긴다
-  let x = START_X - 4 - Math.round(width / 2)
+  let x = START_X - 6 - Math.round(width / 2)
   for (const glyph of TITLE) {
     glyph.forEach((row, dy) =>
       [...row].forEach((ch, dx) => {
@@ -285,14 +285,16 @@ const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern)
 /** 화면에 없는 가장 가까운 광물 쪽을 두더지 곁에서 가리킨다 */
 function drawPointer(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, unit: number, beat: number) {
   const far = (15 + Math.sin(beat / 9) * 1.2) * unit
-  ctx.fillStyle = '#f2c14e'
-  // 도트로 된 화살촉. 8방향이면 어느 쪽인지 충분히 알 수 있다
-  for (let i = 0; i < 4; i++)
-    for (let side = -i; side <= i; side++) {
-      const along = far - i * unit
-      const px = x + Math.cos(angle) * along - Math.sin(angle) * side * unit
-      const py = y + Math.sin(angle) * along + Math.cos(angle) * side * unit
-      ctx.fillRect(Math.round(px - unit / 2), Math.round(py - unit / 2), Math.ceil(unit), Math.ceil(unit))
+  ctx.fillStyle = LANTERN
+  // 도트로 된 화살촉. 돌려도 도트가 어긋나지 않게 칸마다 화살촉 안인지 본다
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  const reach = Math.ceil(far / unit) + 1
+  for (let dy = -reach; dy <= reach; dy++)
+    for (let dx = -reach; dx <= reach; dx++) {
+      const back = far / unit - (dx * c + dy * s)
+      if (back < 0 || back >= 4 || Math.abs(dy * c - dx * s) > back) continue
+      ctx.fillRect(Math.round(x + (dx - 0.5) * unit), Math.round(y + (dy - 0.5) * unit), Math.ceil(unit), Math.ceil(unit))
     }
 }
 
@@ -511,7 +513,7 @@ export function GroundView({
       const target = writing || !near ? null : near.type === 'stone' ? world.stone : spots.get(near.id)
       const ax = ((target ? target.x + 3 : me.x) - viewLeft) * scale
       // 이름표까지 가리지 않게 한다
-      const meTop = (me.y - 8 - viewTop) * scale - 18
+      const meTop = (me.y - 8 - viewTop) * scale - 20
       const above = Math.min(meTop, target ? (target.y - 1 - viewTop) * scale : Infinity) - 10
       const below = Math.max(me.y + 7, target ? target.y + 7 : -Infinity)
       const belowPx = (below - viewTop) * scale + 10
@@ -523,7 +525,7 @@ export function GroundView({
       const y = isAbove ? above : belowPx
       el.style.transform = `translate(${bx}px, ${y}px) translate(-50%, ${isAbove ? '-100%' : '0'})`
       const tx = Math.max(bx - half + 20, Math.min(bx + half - 20, ax))
-      tail.style.transform = `translate(${tx - 6}px, ${y - 6}px) rotate(45deg)`
+      tail.style.transform = `translate(${tx - 10}px, ${y - 10}px)`
     }
 
     /** 가까이 있는 광물이나 질문 돌을 찾아 바뀌었을 때만 알린다 */
@@ -600,6 +602,17 @@ export function GroundView({
         if (p.mine) continue
         glows.push({ x: spot.x + 3, y: spot.y + 3, color: p.mineral.palette[3], strong })
       }
+      // 광물 둘레의 빛. 번지지 않게 크기가 다른 도트 동그라미 셋을 겹친다
+      for (const g of glows) {
+        landCtx.globalAlpha = g.strong * 0.08
+        landCtx.fillStyle = g.color
+        for (const r of [9, 7, 5])
+          for (let dy = -r; dy < r; dy++) {
+            const half = Math.round(Math.sqrt(r * r - (dy + 0.5) ** 2))
+            landCtx.fillRect(g.x - half - left, g.y + dy - top, half * 2, 1)
+          }
+      }
+      landCtx.globalAlpha = 1
       const { stone } = world
       if (stone)
         drawMineral(STONE_LOOK.palette, STONE_LOOK.seed, 6).forEach((row, dy) =>
@@ -618,18 +631,6 @@ export function GroundView({
       ctx.imageSmoothingEnabled = false
       ctx.drawImage(land, (left - viewLeft) * unit, (top - viewTop) * unit, cols * unit, lines * unit)
 
-      for (const g of glows) {
-        const gx = (g.x - viewLeft) * unit
-        const gy = (g.y - viewTop) * unit
-        const r = 9 * unit
-        const light = ctx.createRadialGradient(gx, gy, unit * 2, gx, gy, r)
-        light.addColorStop(0, `${g.color}38`)
-        light.addColorStop(1, `${g.color}00`)
-        ctx.globalAlpha = g.strong
-        ctx.fillStyle = light
-        ctx.fillRect(gx - r, gy - r, r * 2, r * 2)
-      }
-      ctx.globalAlpha = 1
 
       let visible = false
       for (let i = moles.length - 1; i >= 0; i--) {
@@ -639,7 +640,7 @@ export function GroundView({
         const label = labelRefs.current[i]
         if (label) label.style.transform = `translate(${sx * scale}px, ${(sy - 8) * scale}px) translate(-50%, -100%)`
         if (i === 0 && buryRef.current)
-          buryRef.current.style.transform = `translate(${Math.max(40, Math.min(view.width - 40, sx * scale))}px, ${(sy - 8) * scale - 26}px) translate(-50%, -100%)`
+          buryRef.current.style.transform = `translate(${Math.max(40, Math.min(view.width - 40, sx * scale))}px, ${(sy - 8) * scale - 28}px) translate(-50%, -100%)`
         if (i === 0) visible = sx > -4 && sx < w + 4 && sy > -4 && sy < h + 4
         if (sx < -10 || sx > w + 10 || sy < -10 || sy > h + 10) continue
         const sprite = spriteOf(m.angle, m.moving ? Math.floor(ground.tick / 7) : 0, i === 0)
@@ -820,8 +821,8 @@ export function GroundView({
           ref={(el) => {
             labelRefs.current[i] = el
           }}
-          className={`pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-lg px-1.5 font-pixel text-[11px] leading-4 ${
-            i === 0 ? 'z-10 bg-primary text-primary-foreground' : 'bg-popover text-muted-foreground'
+          className={`pointer-events-none absolute left-0 top-0 pixel whitespace-nowrap px-2 font-pixel text-xs ${
+            i === 0 ? 'z-10 text-primary-foreground [--fill:var(--primary)]' : 'text-muted-foreground [--fill:var(--popover)]'
           }`}
         >
           {i === 0 ? '나' : '예시'}
@@ -834,26 +835,29 @@ export function GroundView({
         aria-label="여기에 묻기"
         title="여기에 묻기"
         onClick={onBury}
-        className={`absolute left-0 top-0 z-10 flex size-14 items-center justify-center rounded-2xl bg-primary shadow-[0_3px_0_0_var(--primary-shade)] transition-opacity duration-150 after:absolute after:-bottom-2.5 after:left-1/2 after:-translate-x-1/2 after:border-x-8 after:border-t-8 after:border-x-transparent after:border-t-(--primary-shade) ${
+        className={`absolute left-0 top-0 z-10 transition-opacity duration-150 ${
           resting ? 'opacity-100' : 'invisible opacity-0'
         }`}
       >
-        <PixelIcon rows={SHOVEL} colors={SHOVEL_COLOR} dot={2.75} />
+        {/* 버튼의 자리는 transform으로 잡으므로, 눌리는 움직임은 안쪽에 준다 */}
+        <span className="lantern relative flex size-14 items-center justify-center after:pixel-arrow after:absolute after:-bottom-2 after:left-1/2 after:h-2 after:w-3 after:-translate-x-1/2">
+          <PixelIcon rows={SHOVEL} colors={SHOVEL_COLOR} dot={2.75} />
+        </span>
       </button>
       <h1 className="sr-only">BuryGo</h1>
 
       {bubble && (
         <>
-          <div ref={tailRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20 size-3 bg-popover" />
+          <div ref={tailRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 pixel-tail z-20 size-5" />
           <div ref={bubbleRef} className={`absolute left-0 top-0 z-20 select-text ${writing ? 'w-[min(360px,calc(100%-24px))]' : 'w-[min(360px,calc(100%-76px))]'}`}>
-            {bubble}
+            <div className="animate-in duration-200 fade-in-0">{bubble}</div>
           </div>
         </>
       )}
 
       {guide && !writing && (
         <p
-          className="pointer-events-none absolute inset-x-6 bottom-44 z-10 mx-auto w-fit rounded-xl bg-popover/85 px-4 py-2 whitespace-pre-line text-center text-xs leading-relaxed text-foreground"
+          className="pointer-events-none absolute inset-x-6 bottom-44 z-10 mx-auto pixel w-fit px-4 [--fill:var(--popover)] py-2 whitespace-pre-line text-center text-xs text-foreground"
           aria-live="polite"
         >
           {guide}
@@ -865,7 +869,7 @@ export function GroundView({
       >
         <div className="relative flex items-end gap-2">
           {toolsOpen && (
-            <div className="absolute bottom-full left-0 mb-2 flex flex-col gap-1 floating w-28 p-1.5">
+            <div className="absolute bottom-full left-0 mb-2 flex flex-col gap-1 floating w-36 p-2">
               {(
                 [
                   ['+1시간', 1],
@@ -878,7 +882,7 @@ export function GroundView({
                   key={label}
                   type="button"
                   onClick={() => onTime(h)}
-                  className="min-h-11 rounded-xl px-3 text-left text-sm text-foreground hover:bg-secondary"
+                  className="min-h-11 px-3 text-left font-pixel text-sm text-foreground hover:bg-secondary"
                 >
                   {label}
                 </button>
@@ -886,7 +890,7 @@ export function GroundView({
               <button
                 type="button"
                 onClick={onReset}
-                className="min-h-11 rounded-xl px-3 text-left text-sm text-destructive hover:bg-secondary"
+                className="min-h-11 px-3 text-left font-pixel text-sm text-destructive hover:bg-secondary"
               >
                 처음 상태로
               </button>
@@ -898,9 +902,9 @@ export function GroundView({
             title="시연 도구: 시간 감기"
             aria-expanded={toolsOpen}
             onClick={() => setToolsOpen((v) => !v)}
-            className="flex size-11 items-center justify-center rounded-xl border border-border bg-popover/90 text-muted-foreground"
+            className="flex size-11 items-center justify-center pixel text-muted-foreground [--fill:var(--popover)] [--line:var(--border)]"
           >
-            <Clock className="size-4" />
+            <ClockIcon />
           </button>
         </div>
         {meVisible ? (
@@ -911,7 +915,7 @@ export function GroundView({
             onClick={() => {
               world.cam.follow = true
             }}
-            className="h-11 lantern rounded-xl px-4 text-sm font-bold"
+            className="h-11 lantern px-4 font-pixel text-sm font-bold"
           >
             나에게 돌아가기
           </button>
