@@ -1,0 +1,46 @@
+/* 도트 두더지. 오른쪽을 보고 있고, 몸 한가운데가 (0, 0)이다. 모두 똑같이 생겼다 */
+const BODY = [
+  '.....bbbbb.......',
+  '...bbhhhhbbb.....',
+  '..bbhhhhhhbbbb...',
+  '.bbbbbbbbbbbbbb..',
+  'tbbbbbbbbbbebbbn.',
+  'tbbbbbbbbbbbbbsnn',
+  '.dbbbbbbbbbbbssn.',
+  '.ddllllllllbbb...',
+  '..ddlllllldd.....',
+]
+/** 앞발은 흙을 긁으며 앞뒤로 움직인다 */
+const PAWS = [
+  ['11,3', '12,3', '13,2', '12,4', '11,8', '12,8', '13,9', '12,7'],
+  ['8,3', '9,3', '8,2', '9,4', '8,8', '9,8', '8,9', '9,7'],
+].map((frame) => new Set(frame))
+const COLOR: Record<string, string> = {
+  b: '#7d6874',
+  h: '#9c8590',
+  d: '#5a4852',
+  l: '#b8a1ab',
+  e: '#120e11',
+  s: '#c98f92',
+  n: '#f08a94',
+  t: '#d58b90',
+}
+const PAW = '#f3b0a6'
+const CX = 8
+const CY = 4
+
+/**
+ * 가운데에서 (dx, dy)만큼 떨어진 칸의 색. 몸이 없는 칸은 null.
+ * angle만큼 돌려도 칸 크기는 그대로라 도트가 뭉개지지 않는다.
+ */
+export function moleAt(dx: number, dy: number, angle: number, frame: number): string | null {
+  // 16방향으로만 돌린다. 왼쪽을 볼 때는 뒤집어서 배가 아래에 오게 한다
+  const a = Math.round(angle / (Math.PI / 8)) * (Math.PI / 8)
+  const c = Math.cos(a)
+  const s = Math.sin(a)
+  const x = Math.round(dx * c + dy * s) + CX
+  const side = Math.round(-dx * s + dy * c)
+  const y = (c < -0.01 ? -side : side) + CY
+  if (PAWS[frame % 2].has(`${x},${y}`)) return PAW
+  return COLOR[BODY[y]?.[x]] ?? null
+}

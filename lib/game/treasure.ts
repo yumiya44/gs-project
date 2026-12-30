@@ -4,15 +4,17 @@
  *
  * 시각은 모두 ms 숫자이고, 현재 시각은 늘 인자로 받는다.
  */
-import { H, REACH, W, type Soil } from './engine.ts'
+import type { Cell } from './ground.ts'
 
 export const HOUR = 60 * 60 * 1000
 export const DAY = 24 * HOUR
 export const SIZE = 6 // 묻힌 광물의 가로세로 알갱이 수
-export const DAILY_LIMIT = 3
-const STONE_MIN = 14 // 이만큼 파면 절반의 확률로 질문 돌이 나온다
-const STONE_MAX = 15 // 이만큼 파면 반드시 나온다
-const HALF_DEPTH_DAYS = 120 // 이만큼 지나면 땅 깊이의 절반까지 내려간다
+const LAND_W = 144 // 글을 묻는 가로 범위. 땅은 끝이 없지만 글은 처음 자리 근처에 둔다
+const MAX_DEPTH = 154 // 아무리 오래된 글도 이보다 깊이 내려가지 않는다
+const REACH = 10 // 다 드러난 광물은 이만큼 가까이를 파도 캔다
+const STONE_MIN = 70 // 이만큼 파면 그때부터 조금씩 질문 돌이 나올 수 있다. 쉬지 않고 파면 약 20초
+const STONE_MAX = 80 // 이만큼 파면 반드시 나온다
+const HALF_DEPTH_DAYS = 120 // 이만큼 지나면 가장 깊은 곳의 절반까지 내려간다
 
 export type Reply = { id: string; text: string; at: number; from: 'me' | 'example' }
 export type Post = {
@@ -33,8 +35,10 @@ export type Post = {
 }
 /** 묻힌 광물의 왼쪽 위 알갱이 */
 export type Spot = { x: number; y: number }
-/** day는 그날 0시, count는 그날 캔 개수, shovels는 마지막으로 캔 뒤 글에 닿지 않은 삽질 수 */
-export type DigLog = { day: number; count: number; shovels: number }
+/** shovels는 마지막으로 캔 뒤 글에 닿지 않고 판 횟수 */
+export type DigLog = { shovels: number }
+/** 그 칸의 흙이 풀려서 속이 드러났는가 */
+export type IsOpen = (x: number, y: number) => boolean
 /** 0 이상 1 미만의 무작위 수 */
 export type Rand = () => number
 
@@ -68,7 +72,7 @@ export function depthRatio(buriedAt: number, now: number) {
 
 /** 묻은 시각으로 구한 광물 맨 윗줄의 y */
 export function depthOf(buriedAt: number, now: number) {
-  return Math.floor(depthRatio(buriedAt, now) * (H - SIZE))
+  return Math.floor(depthRatio(buriedAt, now) * MAX_DEPTH)
 }
 
 /* ── 자리 ── */
@@ -78,12 +82,11 @@ const overlaps = (a: Spot, b: Spot) => Math.abs(a.x - b.x) < SIZE && Math.abs(a.
 /** 가로 자리는 그대로 두고, y에서 가장 가까운 빈 깊이를 찾는다. 거리가 같으면 아래를 쓴다 */
 function nearestFree(x: number, y: number, taken: Spot[]): Spot {
   const column = taken.filter((t) => Math.abs(t.x - x) < SIZE)
-  for (let d = 0; d < H; d++)
+  for (let d = 0; ; d++)
     for (const cy of [y + d, y - d]) {
       const spot = { x, y: cy }
-      if (cy >= 0 && cy <= H - SIZE && !column.some((t) => overlaps(t, spot))) return spot
+      if (cy >= 0 && !column.some((t) => overlaps(t, spot))) return spot
     }
-  return { x, y }
 }
 
 /**
@@ -95,24 +98,19 @@ export function spotsOf(posts: readonly Post[], now: number): Map<string, Spot> 
   const spots = new Map<string, Spot>()
   const taken: Spot[] = []
   for (const p of [...posts].sort((a, b) => a.buriedAt - b.buriedAt)) {
-    const x = Math.max(0, Math.min(W - SIZE, Math.round(p.x)))
-    const spot = nearestFree(x, depthOf(p.buriedAt, now), taken)
+    const spot = nearestFree(Math.round(p.x), depthOf(p.buriedAt, now), taken)
     taken.push(spot)
     spots.set(p.id, spot)
   }
   return spots
 }
 
-/** 광물 자리에서 흙이 사라진 비율. 0이면 다 묻혀 있고 1이면 다 드러났다 */
-export function exposure(soil: Soil, { x, y }: Spot) {
+/** 광물이 드러난 비율. 0이면 다 묻혀 있고 1이면 다 드러났다 */
+export function exposure(isOpen: IsOpen, { x, y }: Spot) {
   let open = 0
-  for (let cy = y; cy < y + SIZE; cy++)
-    for (let cx = x; cx < x + SIZE; cx++) if (soil[cy * W + cx] !== 1) open++
+  for (let cy = y; cy < y + SIZE; cy++) for (let cx = x; cx < x + SIZE; cx++) if (isOpen(cx, cy)) open++
   return open / SIZE ** 2
 }
-
-/** 절반 넘게 드러났으면 캔 것이다 */
-export const isUncovered = (soil: Soil, spot: Spot) => exposure(soil, spot) > 0.5
 
 /** 점수가 가장 낮은 자리들 가운데 하나를 무작위로 고른다 */
 function pickLowest(spots: Spot[], score: (s: Spot) => number, rand: Rand) {
@@ -122,23 +120,19 @@ function pickLowest(spots: Spot[], score: (s: Spot) => number, rand: Rand) {
   return best[Math.floor(rand() * best.length)]
 }
 
-const COLUMNS = Array.from({ length: W - SIZE + 1 }, (_, x) => x)
+const COLUMNS = Array.from({ length: LAND_W - SIZE + 1 }, (_, x) => x)
 
-/**
- * 새 글을 묻을 가로 자리. 맨 위에서 겹치지 않고 파이지 않은 곳을 고르고, 없으면 바로 아래를 본다.
- * 파이지 않은 곳이 하나도 없으면 가장 덜 파인 곳을 쓴다.
- */
-export function pickBuryX(posts: readonly Post[], soil: Soil, now: number, rand: Rand): number {
+/** 새 글을 묻을 가로 자리. 맨 위에서 겹치지 않는 곳을 고르고, 없으면 바로 아래를 본다 */
+export function pickBuryX(posts: readonly Post[], now: number, rand: Rand): number {
   const taken = [...spotsOf(posts, now).values()]
-  const spots = COLUMNS.map((x) => nearestFree(x, 0, taken))
-  return pickLowest(spots, (s) => exposure(soil, s) * H * 2 + s.y / H, rand).x
+  return pickLowest(COLUMNS.map((x) => nearestFree(x, 0, taken)), (s) => s.y, rand).x
 }
 
 /** 같은 깊이의 다른 자리로 옮긴 글. 옮길 빈자리가 없으면 그대로 돌려준다 */
 export function relocate<P extends Post>(
   post: P,
   posts: readonly Post[],
-  soil: Soil,
+  isOpen: IsOpen,
   now: number,
   rand: Rand,
 ): P {
@@ -149,29 +143,7 @@ export function relocate<P extends Post>(
     (s) => Math.abs(s.x - here.x) >= SIZE && !others.some((o) => overlaps(o, s)),
   )
   if (free.length === 0) return post
-  return { ...post, x: pickLowest(free, (s) => exposure(soil, s), rand).x }
-}
-
-/* ── 하루 3개 ── */
-
-/** 그 시각이 속한 날의 0시. 사용자 기기의 시간대를 따른다 */
-export function startOfDay(at: number) {
-  return new Date(at).setHours(0, 0, 0, 0)
-}
-
-export function newDigLog(now: number): DigLog {
-  return { day: startOfDay(now), count: 0, shovels: 0 }
-}
-
-/** 날이 바뀌었으면 캔 개수를 다시 채운다 */
-export function refreshLog(log: DigLog, now: number): DigLog {
-  const day = startOfDay(now)
-  return log.day === day ? log : { ...log, day, count: 0 }
-}
-
-/** 오늘 더 캘 수 있는 개수. 0이면 파내기를 막는다 */
-export function digsLeft(log: DigLog, now: number) {
-  return Math.max(0, DAILY_LIMIT - refreshLog(log, now).count)
+  return { ...post, x: pickLowest(free, (s) => exposure(isOpen, s), rand).x }
 }
 
 /* ── 한 삽 ── */
@@ -179,14 +151,12 @@ export function digsLeft(log: DigLog, now: number) {
 export type Shovel<P extends Post> = {
   posts: readonly P[]
   log: DigLog
-  /** 이번 삽질까지 반영된 흙 */
-  soil: Soil
-  /** engine의 step이 돌려준 removed */
-  removed: readonly number[]
+  /** 이번에 판 것까지 반영한다 */
+  isOpen: IsOpen
+  /** 단단하던 흙이 이번에 새로 풀린 칸 */
+  removed: readonly Cell[]
   now: number
   rand: Rand
-  /** 메워진 흙인지 알려주는 함수. 없으면 모두 처음 파는 흙으로 본다 */
-  isFilled?: (cell: number) => boolean
 }
 export type Found<P extends Post> = { kind: 'post'; post: P } | { kind: 'stone' } | null
 export type ShovelResult<P extends Post> = {
@@ -198,21 +168,14 @@ export type ShovelResult<P extends Post> = {
 }
 
 /** 알갱이가 광물 자리에서 margin 안에 있는가 */
-const isNear = (cell: number, { x, y }: Spot, margin: number) => {
-  const cx = cell % W
-  const cy = Math.floor(cell / W)
-  return (
-    cx >= x - margin && cx < x + SIZE + margin && cy >= y - margin && cy < y + SIZE + margin
-  )
-}
+const isNear = (c: Cell, { x, y }: Spot, margin: number) =>
+  c.x >= x - margin && c.x < x + SIZE + margin && c.y >= y - margin && c.y < y + SIZE + margin
 
 /** 한 삽의 결과. 흙이 파인 삽질마다 한 번 부른다 */
 export function resolveShovel<P extends Post>(s: Shovel<P>): ShovelResult<P> {
-  const { soil, removed, now, rand } = s
-  const log = refreshLog(s.log, now)
+  const { isOpen, removed, now, rand, log } = s
   let posts = [...s.posts]
-  if (removed.length === 0 || log.count >= DAILY_LIMIT)
-    return { posts, log, found: null, glimpse: false }
+  if (removed.length === 0) return { posts, log, found: null, glimpse: false }
 
   const spots = spotsOf(posts, now)
   let touched = false
@@ -228,31 +191,26 @@ export function resolveShovel<P extends Post>(s: Shovel<P>): ShovelResult<P> {
     }
     if (hit) touched = true
     // 한 삽에 두 개가 드러나면 하나는 남는다. 다 드러난 광물도 가까이를 파면 캘 수 있게 한다
-    const open = exposure(soil, spot)
+    const open = exposure(isOpen, spot)
     if (open > (best?.open ?? 0.5) && removed.some((c) => isNear(c, spot, REACH)))
       best = { post, open }
   }
 
   for (const post of softPosts) {
-    const moved = relocate(post, posts, soil, now, rand)
+    const moved = relocate(post, posts, isOpen, now, rand)
     posts = posts.map((p) => (p.id === moved.id ? moved : p))
   }
 
   if (best) {
     const post: P = { ...best.post, dugAt: now }
     posts = posts.map((p) => (p.id === post.id ? post : p))
-    const next = { ...log, count: log.count + 1, shovels: 0 }
-    return { posts, log: next, found: { kind: 'post', post }, glimpse: false }
+    return { posts, log: { shovels: 0 }, found: { kind: 'post', post }, glimpse: false }
   }
-  if (touched) return { posts, log: { ...log, shovels: 0 }, found: null, glimpse: true }
+  if (touched) return { posts, log: { shovels: 0 }, found: null, glimpse: true }
 
-  const { isFilled } = s
-  if (isFilled && removed.every((c) => isFilled(c)))
-    return { posts, log, found: null, glimpse: false }
   const shovels = log.shovels + 1
-  if (shovels >= STONE_MAX || (shovels >= STONE_MIN && rand() < 0.5)) {
-    const next = { ...log, count: log.count + 1, shovels: 0 }
-    return { posts, log: next, found: { kind: 'stone' }, glimpse: false }
+  if (shovels >= STONE_MAX || (shovels >= STONE_MIN && rand() < 0.15)) {
+    return { posts, log: { shovels: 0 }, found: { kind: 'stone' }, glimpse: false }
   }
-  return { posts, log: { ...log, shovels }, found: null, glimpse: false }
+  return { posts, log: { shovels }, found: null, glimpse: false }
 }

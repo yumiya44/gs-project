@@ -1,14 +1,13 @@
 /*
- * 처음 들어온 사람의 땅. 예시 글과 메워지는 중인 굴을 놓는다.
+ * 처음 들어온 사람의 땅. 예시 글을 놓는다.
  * 기준: docs/PRD.md 「미리 넣어둘 내용」
  */
 import { DIGGABLE_POSTS, DUG_POSTS, HARDENING_POSTS, type ExamplePost } from './content/posts.ts'
-import { W } from './game/engine.ts'
 import { hardenMs } from './game/treasure.ts'
-import { DAY, HOUR, startOfDay, type Hole, type Palette, type Post, type SaveData } from './storage.ts'
+import { DAY, HOUR, type Palette, type Post, type SaveData } from './storage.ts'
 
-/** 내 캐릭터가 처음 서는 자리 */
-export const START_X = 66
+/** 내 두더지가 처음 서는 자리 */
+export const START_X = 70
 
 /*
  * 캘 수 있는 글의 가로 자리. 얕은 글부터 차례대로다.
@@ -16,30 +15,6 @@ export const START_X = 66
  */
 export const DIGGABLE_X = [24, 51, 79, 107, 44, 65, 93, 127, 100, 134, 58, 86, 38, 72, 10, 113, 120, 31, 3, 17]
 const HARDENING_X = [6, 126, 18, 138]
-
-type Box = { x: number; y: number; w: number; h: number }
-const START_HOLES: { boxes: Box[]; daysAgo: number }[] = [
-  { boxes: [{ x: 34, y: 0, w: 10, h: 50 }], daysAgo: 3.4 },
-  {
-    boxes: [
-      { x: 96, y: 0, w: 10, h: 40 },
-      { x: 74, y: 26, w: 22, h: 14 },
-      { x: 74, y: 40, w: 10, h: 18 },
-    ],
-    daysAgo: 1.4,
-  },
-  // 다 메워져서 밝은 자국만 남은 굴
-  { boxes: [{ x: 122, y: 0, w: 10, h: 34 }, { x: 108, y: 20, w: 14, h: 14 }], daysAgo: 20 },
-]
-
-export function startHoles(now: number): Hole[] {
-  return START_HOLES.map(({ boxes, daysAgo }) => {
-    const cells: number[] = []
-    for (const b of boxes)
-      for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) cells.push(y * W + x)
-    return { cells, dugAt: now - daysAgo * DAY }
-  })
-}
 
 function toPost(p: ExamplePost, x: number, now: number, dugAt: number | null): Post {
   const buriedAt = now - p.daysAgo * DAY
@@ -71,8 +46,7 @@ export function startPosts(now: number, xs = DIGGABLE_X): Post[] {
 export function createSave(now: number): SaveData {
   return {
     posts: startPosts(now),
-    holes: startHoles(now),
-    digLog: { day: startOfDay(now), count: 0, shovels: 0 },
+    digLog: { shovels: 0 },
     notis: [],
     hiddenIds: [],
     skippedMs: 0,

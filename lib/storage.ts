@@ -32,10 +32,8 @@ export type Post = {
   example: boolean
   mine: boolean
 }
-/** cells는 퍼낸 알갱이의 자리(y * W + x) */
-export type Hole = { cells: number[]; dugAt: number }
-/** day는 그날 0시의 시각, count는 그날 캔 개수, shovels는 마지막으로 캔 뒤의 삽질 수 */
-export type DigLog = { day: number; count: number; shovels: number }
+/** shovels는 마지막으로 캔 뒤 글에 닿지 않고 판 횟수 */
+export type DigLog = { shovels: number }
 export type Noti = {
   id: string
   postId: string
@@ -46,7 +44,6 @@ export type Noti = {
 }
 export type SaveData = {
   posts: Post[]
-  holes: Hole[]
   digLog: DigLog
   notis: Noti[]
   /** 신고해서 내 화면에서 숨긴 글의 id */
@@ -60,24 +57,6 @@ const VERSION = 2
 
 /** 감은 시간을 더한 현재 시각 */
 export const currentTime = (skippedMs: number) => Date.now() + skippedMs
-
-/** 그 시각이 속한 날의 0시(사용자 기기의 시간대) */
-export function startOfDay(at: number) {
-  return new Date(at).setHours(0, 0, 0, 0)
-}
-
-/** 날이 바뀌었으면 캔 개수를 0으로 되돌린다. 같은 날이면 받은 것을 그대로 돌려준다 */
-export function refreshDigLog(log: DigLog, now: number): DigLog {
-  const day = startOfDay(now)
-  return log.day === day ? log : { ...log, day, count: 0 }
-}
-
-/** 퍼낸 알갱이를 굴 목록에 더한다. 1분 안에 이어서 판 것은 한 굴로 묶는다 */
-export function recordDig(holes: Hole[], cells: number[], now: number) {
-  const last = holes.at(-1)
-  if (last && now >= last.dugAt && now - last.dugAt < 60_000) last.cells.push(...cells)
-  else holes.push({ cells: [...cells], dugAt: now })
-}
 
 /* ── 읽은 내용이 형식에 맞는지 확인 ── */
 
@@ -121,8 +100,7 @@ const isPost = shape({
 const isSaveData = shape({
   version: oneOf(VERSION),
   posts: list(isPost),
-  holes: list(shape({ cells: list(count), dugAt: num })),
-  digLog: shape({ day: num, count, shovels: count }),
+  digLog: shape({ shovels: count }),
   notis: list(shape({ id: str, postId: str, kind: oneOf('dug', 'reply'), at: num, read: bool, example: bool })),
   hiddenIds: list(str),
   skippedMs: num,
@@ -135,8 +113,8 @@ export function loadGame(): SaveData | null {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null')
     if (!isSaveData(data)) return null
-    const { posts, holes, digLog, notis, hiddenIds, skippedMs } = data as SaveData
-    return { posts, holes, digLog, notis, hiddenIds, skippedMs }
+    const { posts, digLog, notis, hiddenIds, skippedMs } = data as SaveData
+    return { posts, digLog: { shovels: digLog.shovels }, notis, hiddenIds, skippedMs }
   } catch {
     return null
   }
