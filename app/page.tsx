@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BuryBubble, EMPTY_DRAFT, PostBubble, StoneBubble, type Draft } from '@/components/bubbles'
 import { GroundView, createWorld, type Near } from '@/components/ground-view'
+import { GuestbookView, type GuestDraft } from '@/components/guestbook-view'
 import { BellIcon, CloseIcon } from '@/components/icons'
 import { PixelIcon } from '@/components/pixel-icon'
 import { ExampleBadge, FIELD, LevelBars, PixelMineral, buriedLabel } from '@/components/post-parts'
@@ -16,7 +17,7 @@ import { HOUR, clearGame, currentTime, loadGame, saveGame, type Noti, type Post,
 /* ───────────────────────── 기본 데이터 ───────────────────────── */
 
 /** 오른쪽 버튼으로 여는 것. 땅은 늘 뒤에 있다 */
-type Panel = 'mine' | 'dug' | 'noti'
+type Panel = 'mine' | 'dug' | 'noti' | 'guest'
 
 /** 파기 시작하면 사라진다 */
 const GUIDE_INIT = '광물이 보이는 쪽으로 파 보세요\n땅속에서 멈추면 그 자리에 묻을 수 있어요'
@@ -122,11 +123,16 @@ function fmtDuration(h: number) {
 
 const ORE_ICON = ['....oooo....', '..oohhmmoo..', '.ohhhmmmmdo.', 'ohhwhmmmmddo', 'ohwhhmmmdddo', 'ohhhmmmmdddo', '.ommmmmdddo.', '.odmmmddddo.', '..odddddoo..', '...ooooo....']
 const MOUND_ICON = ['.....ww.....', '....wppw....', '....wppw....', '.....ww.....', '.....ll.....', '...llllll...', '..lllmmlll..', '.llmmlllmml.', 'lmmlllmmlllm', 'gggggggggggg']
+const BOOK_ICON = ['.ppp....ppp.', 'cppppccppppc', 'cpttpccpttpc', 'cppppccppppc', 'cpttpccpttpc', 'cppppccppppc', 'cpttpccpttpc', 'cppppccppppc', 'cccccccccccc', '.....cc.....']
 const ICON_COLOR: Record<string, string> = {
   o: '#1d3a4a', h: '#c3ecf4', w: '#ffffff', m: '#7cc4d8', d: '#3f7f9a',
 }
 const MOUND_COLOR: Record<string, string> = {
   w: '#f7cf6e', p: '#f2c14e', l: '#c49a6c', m: '#8a5a3a', g: '#6aa84f',
+}
+
+const BOOK_COLOR: Record<string, string> = {
+  p: '#f5ebdd', t: '#a8764c', c: '#8a5a3a',
 }
 
 /** 누르면 왼쪽에 열리고, 켜져 있을 때 다시 누르면 닫힌다 */
@@ -157,7 +163,7 @@ function ViewButton({
   )
 }
 
-/** 버튼 줄 바로 왼쪽에 뜨는 판. 셋 다 같은 자리, 같은 너비다. 아래의 이동하기 패드는 가리지 않는다 */
+/** 버튼 줄 바로 왼쪽에 뜨는 판. 모두 같은 자리, 같은 너비다. 아래의 이동하기 패드는 가리지 않는다 */
 function SidePanel({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section
@@ -465,6 +471,8 @@ function Game({ saved }: { saved: SaveData }) {
   const [guide, setGuide] = useState(GUIDE_INIT)
   const [bury, setBury] = useState<{ question?: string } | null>(null)
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
+  /** 방명록에 쓰던 글. 판을 닫아도 남는다 */
+  const [guestDraft, setGuestDraft] = useState<GuestDraft>({ name: '', body: '' })
   /** 내 두더지 곁에 있어서 말풍선으로 보여줄 것 */
   const [near, setNear] = useState<Near>(null)
   const [confirm, setConfirm] = useState<{ message: string; label: string; danger?: boolean; onConfirm: () => void } | null>(null)
@@ -685,6 +693,12 @@ function Game({ saved }: { saved: SaveData }) {
           />
         )}
 
+        {panel === 'guest' && (
+          <SidePanel title="방명록">
+            <GuestbookView draft={guestDraft} setDraft={setGuestDraft} />
+          </SidePanel>
+        )}
+
         {/* 글을 쓰는 동안에는 말풍선이 넓게 쓰도록 비켜 준다 */}
         {!bury && (
           <nav aria-label="글과 알림" className="absolute right-3 top-3 z-30 flex flex-col gap-2">
@@ -705,6 +719,9 @@ function Game({ saved }: { saved: SaveData }) {
                   {unread}
                 </span>
               )}
+            </ViewButton>
+            <ViewButton label="방명록" active={panel === 'guest'} onClick={() => toggle('guest')}>
+              <PixelIcon rows={BOOK_ICON} colors={BOOK_COLOR} dot={2.2} />
             </ViewButton>
           </nav>
         )}

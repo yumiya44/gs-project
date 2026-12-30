@@ -7,6 +7,7 @@
 - [ ] 두더지로 바꾸고, 이동하면 파지게 하고, 끝없는 땅으로 바꾸기 (`feat/move-to-dig`). 직접 확인이 남음
 - [ ] 전체 화면 땅, 위쪽 버튼, 「my」 버튼, 하단 바 없애기 (`feat/fullscreen-map`). 직접 확인이 남음
 - [ ] 배포된 링크(https://gs-project-three.vercel.app)를 실제 휴대폰에서 확인하고 제출 (`MVP_PLAN.md` 10장)
+- [ ] 방명록과 Neon DB (`feat/guestbook`, `GUESTBOOK_PLAN.md`). 직접 확인과 배포가 남음
 
 ## 다음에 할 것
 
